@@ -1,6 +1,6 @@
 # Element animations (`data-animate` / `animate()`)
 
-PowerPoint-style animations on any element: entrances, emphasis, exits and motion, each played on a click, with the previous animation, or after it. They run in present mode, embeds and the presenter view. The editor canvas, thumbnails and PDF/HTML exports show every element where it was written.
+PowerPoint-style animations on any element: entrances, emphasis, exits and motion, each played on a click, with the previous animation, or after it. They run in present mode, embeds and the presenter view. The editor canvas, thumbnails and PDF/HTML exports show every element where it was written. PPTX export keeps them as PowerPoint animations, each mapped to PowerPoint's nearest built-in effect; an element drawn as several shapes animates as one group.
 
 ```tsx
 import { animate } from '@open-slide/core';
