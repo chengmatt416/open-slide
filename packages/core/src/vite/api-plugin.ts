@@ -9,6 +9,7 @@ import { registerGfontsRoutes } from './routes/gfonts.ts';
 import { registerLiveRoutes } from './routes/live.ts';
 import { registerRestartRoutes } from './routes/restart.ts';
 import { registerSlideRoutes } from './routes/slides.ts';
+import { registerSpeakerRoutes } from './routes/speakers.ts';
 import { registerSvglRoutes } from './routes/svgl.ts';
 import { registerUpdateRoutes } from './routes/update.ts';
 import { registerWatchers } from './routes/watchers.ts';
@@ -33,6 +34,7 @@ export function apiPlugin(opts: ApiPluginOptions): Plugin {
       registerCommentRoutes(server, ctx);
       registerSlideRoutes(server, ctx);
       registerLiveRoutes(server, ctx);
+      registerSpeakerRoutes(server, ctx);
       registerAssetRoutes(server, ctx);
       registerSvglRoutes(server);
       registerGfontsRoutes(server);

@@ -150,6 +150,7 @@ export const zhTW: Locale = {
     lastSlide: '最後一張',
     endOfDeck: '簡報結束',
     speakerNotes: '演講備忘',
+    pageSpeakers: '本頁講者',
     notesTextSmaller: '縮小備忘文字',
     notesTextLarger: '放大備忘文字',
     noNotesPrefix: '此投影片沒有演講備忘。在你的投影片模組中加入 ',
@@ -692,6 +693,25 @@ export const zhTW: Locale = {
     audienceQuestion: '觀眾提問',
     denied: '目前無法執行此操作。',
     limit: '已達上限，請稍後再試。',
+  },
+
+  speakersDrawer: {
+    toggle: '講者',
+    nobody: '本頁尚未指定講者。',
+    onPage: '本頁講者',
+    addToPage: '加入本頁',
+    newSpeaker: '新講者姓名',
+    notesFor: '{name} 的備註',
+    notesPlaceholder: '{name} 的備註，會顯示在簡報者檢視中其姓名下方。',
+    copyPrevious: '與上一頁相同',
+    clearPage: '清除本頁',
+    manage: '管理講者',
+    done: '完成',
+    removeFromPage: '從本頁移除 {name}',
+    removeSpeaker: '從簡報刪除 {name}',
+    renameSpeaker: '重新命名講者',
+    emptyRoster: '新增將負責這份簡報的講者。',
+    add: '新增',
   },
 
   themes: {
