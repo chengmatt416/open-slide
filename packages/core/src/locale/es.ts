@@ -152,6 +152,7 @@ export const es: Locale = {
     lastSlide: 'Última diapositiva',
     endOfDeck: 'Fin de la presentación',
     speakerNotes: 'Notas del ponente',
+    pageSpeakers: 'Ponentes de esta página',
     notesTextSmaller: 'Reducir texto de las notas',
     notesTextLarger: 'Ampliar texto de las notas',
     noNotesPrefix: 'Esta diapositiva no tiene notas. Añade ',
@@ -619,6 +620,25 @@ export const es: Locale = {
     statusSaving: 'Guardando…',
     statusSaved: 'Guardado',
     statusError: 'Error al guardar: {msg}',
+  },
+
+  speakersDrawer: {
+    toggle: 'Ponentes',
+    nobody: 'Nadie presenta esta página todavía.',
+    onPage: 'En esta página',
+    addToPage: 'Añadir a esta página',
+    newSpeaker: 'Nombre del nuevo ponente',
+    notesFor: 'Notas de {name}',
+    notesPlaceholder: 'Notas para {name}; aparecen bajo su nombre en la vista del presentador.',
+    copyPrevious: 'Igual que la página anterior',
+    clearPage: 'Vaciar página',
+    manage: 'Gestionar ponentes',
+    done: 'Hecho',
+    removeFromPage: 'Quitar a {name} de esta página',
+    removeSpeaker: 'Eliminar a {name} de la presentación',
+    renameSpeaker: 'Renombrar ponente',
+    emptyRoster: 'Añade a quienes presentarán esta presentación.',
+    add: 'Añadir',
   },
 
   themes: {

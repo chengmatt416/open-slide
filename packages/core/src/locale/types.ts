@@ -156,6 +156,7 @@ export type Locale = {
     lastSlide: string;
     endOfDeck: string;
     speakerNotes: string;
+    pageSpeakers: string;
     notesTextSmaller: string;
     notesTextLarger: string;
     noNotesPrefix: string;
@@ -646,6 +647,25 @@ export type Locale = {
     statusSaved: string;
     /** template: "Save failed: {msg}" */
     statusError: string;
+  };
+
+  speakersDrawer: {
+    toggle: string;
+    nobody: string;
+    onPage: string;
+    addToPage: string;
+    newSpeaker: string;
+    notesFor: string;
+    notesPlaceholder: string;
+    copyPrevious: string;
+    clearPage: string;
+    manage: string;
+    done: string;
+    removeFromPage: string;
+    removeSpeaker: string;
+    renameSpeaker: string;
+    emptyRoster: string;
+    add: string;
   };
 
   themes: {

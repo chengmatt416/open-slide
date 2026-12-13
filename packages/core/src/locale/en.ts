@@ -151,6 +151,7 @@ export const en: Locale = {
     lastSlide: 'Last slide',
     endOfDeck: 'End of deck',
     speakerNotes: 'Speaker notes',
+    pageSpeakers: 'Speakers on this page',
     notesTextSmaller: 'Make notes text smaller',
     notesTextLarger: 'Make notes text larger',
     noNotesPrefix: 'No speaker notes for this slide. Add ',
@@ -613,6 +614,25 @@ export const en: Locale = {
     statusSaving: 'Saving…',
     statusSaved: 'Saved',
     statusError: 'Save failed: {msg}',
+  },
+
+  speakersDrawer: {
+    toggle: 'Speakers',
+    nobody: 'Nobody presents this page yet.',
+    onPage: 'On this page',
+    addToPage: 'Add to this page',
+    newSpeaker: 'New speaker name',
+    notesFor: 'Notes for {name}',
+    notesPlaceholder: 'Notes for {name}, shown under their name in the presenter view.',
+    copyPrevious: 'Same as previous page',
+    clearPage: 'Clear page',
+    manage: 'Manage speakers',
+    done: 'Done',
+    removeFromPage: 'Remove {name} from this page',
+    removeSpeaker: 'Delete {name} from the deck',
+    renameSpeaker: 'Rename speaker',
+    emptyRoster: 'Add the people who will present this deck.',
+    add: 'Add',
   },
 
   themes: {

@@ -151,6 +151,7 @@ export const ja: Locale = {
     lastSlide: '最後のスライド',
     endOfDeck: 'デッキの終わり',
     speakerNotes: '発表者ノート',
+    pageSpeakers: 'このページの発表者',
     notesTextSmaller: 'ノートの文字を小さく',
     notesTextLarger: 'ノートの文字を大きく',
     noNotesPrefix: 'このスライドには発表者ノートがありません。スライドモジュールに ',
@@ -620,6 +621,25 @@ export const ja: Locale = {
     statusSaving: '保存中…',
     statusSaved: '保存済み',
     statusError: '保存に失敗しました: {msg}',
+  },
+
+  speakersDrawer: {
+    toggle: '発表者',
+    nobody: 'このページの発表者はまだいません。',
+    onPage: 'このページの発表者',
+    addToPage: 'このページに追加',
+    newSpeaker: '新しい発表者名',
+    notesFor: '{name} のメモ',
+    notesPlaceholder: '{name} 用のメモ。発表者ビューで名前の下に表示されます。',
+    copyPrevious: '前のページと同じ',
+    clearPage: 'ページをクリア',
+    manage: '発表者を管理',
+    done: '完了',
+    removeFromPage: 'このページから {name} を外す',
+    removeSpeaker: 'デッキから {name} を削除',
+    renameSpeaker: '発表者名を変更',
+    emptyRoster: 'このデッキを発表する人を追加します。',
+    add: '追加',
   },
 
   themes: {
