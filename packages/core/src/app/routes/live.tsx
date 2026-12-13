@@ -279,7 +279,11 @@ function Remote({
           <strong className="truncate">{view.me}</strong>
         </span>
         <span className="truncate text-xs text-muted-foreground">
-          {view.canControl ? t.live.inControl : t.live.paused}
+          {view.canControl
+            ? t.live.inControl
+            : view.connected
+              ? format(t.live.controlledBy, { names: view.leaders?.join(', ') || '—' })
+              : t.live.paused}
         </span>
       </div>
       <div className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-2">

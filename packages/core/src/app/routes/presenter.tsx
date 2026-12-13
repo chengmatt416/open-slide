@@ -409,6 +409,7 @@ export function Presenter() {
                 key={slideId}
                 slideId={slideId}
                 title={slide.meta?.title ?? slideId}
+                pageCount={total}
                 state={state}
                 toProjection={send}
                 onActive={setLiveActive}

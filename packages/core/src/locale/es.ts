@@ -681,6 +681,17 @@ export const es: Locale = {
     page: 'Página',
     laser: 'Láser',
     laserHint: 'Arrastra sobre la diapositiva para señalar',
+    speakersTitle: 'Ponentes del editor',
+    editSpeakers: 'Abrir el editor',
+    speakersNone: 'Aún no hay ponentes asignados.',
+    speakerPages: '{count} páginas',
+    speakersHint:
+      'Asigna ponentes a cada página en el panel Ponentes del editor. Cada uno recibe un enlace privado al empezar.',
+    current: 'Página actual',
+    priority: 'Prioridad (0 = fuera de esta página)',
+    priorityHint:
+      'Los ponentes asignados a una página la controlan: manda la mayor prioridad en línea y los empates comparten. Si ningún ponente de la página está en línea, cualquier mando puede controlarla. El anfitrión siempre puede navegar.',
+    controlledBy: 'Controla {names}',
     removePresenter: 'Quitar a {name} y desconectar sus dispositivos',
     noProjection: 'Empieza a presentar en el ordenador para usar este mando.',
     local:
@@ -725,6 +736,11 @@ export const es: Locale = {
     renameSpeaker: 'Renombrar ponente',
     emptyRoster: 'Añade a quienes presentarán esta presentación.',
     add: 'Añadir',
+    soloHint: 'Este ponente controla la página.',
+    sharedHint: 'Lidera la mayor prioridad; con igual prioridad comparten el control.',
+    priority: 'Prioridad',
+    lowerPriority: 'Bajar la prioridad de {name}',
+    raisePriority: 'Subir la prioridad de {name}',
   },
 
   themes: {

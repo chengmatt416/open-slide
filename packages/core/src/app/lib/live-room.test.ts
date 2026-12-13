@@ -5,6 +5,7 @@ import {
   LiveRoom,
   type LiveView,
   newRoom,
+  normalizePlan,
   type Peer,
   type RoomMessage,
 } from './live-room';
@@ -235,5 +236,50 @@ describe('LiveRoom', () => {
     act(host, { type: 'mode', mode: 'qa' });
     act(remote, { type: 'laser', point: null });
     expect(viewer.messages.at(-1)?.type).toBe('view');
+  });
+
+  it('lets the highest-priority speaker on the page lead, falling back to anyone online', () => {
+    const plan = [
+      { name: 'Ada', priorities: { 0: 2, 1: 1 }, notes: { 0: 'Open with the stat' } },
+      { name: 'Bob', priorities: { 0: 1, 1: 1 } },
+    ];
+    const data = newRoom('Review', 'remote', plan, 3);
+    if (!data) throw new Error('room');
+    const live = new LiveRoom(data);
+    const act = (p: Peer, action: object) => live.receive(p, JSON.stringify(action));
+    const host = peer();
+    act(host, { type: 'join', client: client(1), key: data.host });
+    const position = { index: 0, pageCount: 3, stepIndex: 0, stepCount: 0, blackout: null };
+    act(host, { type: 'position', position });
+    const [ada, bob] = data.presenters;
+    const bobPhone = peer();
+    act(bobPhone, { type: 'join', client: client(2), key: bob.key });
+    expect(bobPhone.view()).toMatchObject({ canControl: true, leaders: ['Bob'] });
+    const adaPhone = peer();
+    act(adaPhone, { type: 'join', client: client(3), key: ada.key });
+    expect(adaPhone.messages).toContainEqual({ type: 'note', page: 0, text: 'Open with the stat' });
+    expect(bobPhone.view()).toMatchObject({ canControl: false, leaders: ['Ada'] });
+    act(bobPhone, { type: 'navigate', revision: data.revision, command: { type: 'next' } });
+    expect(bobPhone.messages.at(-1)).toEqual({ type: 'error', error: 'denied' });
+
+    act(host, { type: 'position', position: { ...position, index: 1 } });
+    expect(bobPhone.view().leaders).toEqual(['Ada', 'Bob']);
+    act(host, { type: 'position', position: { ...position, index: 2 } });
+    expect(bobPhone.view().canControl).toBe(true);
+    act(host, { type: 'priority', key: bob.key, page: 2, value: 5 });
+    expect(adaPhone.view()).toMatchObject({ canControl: false, leaders: ['Bob'] });
+  });
+
+  it('cleans up an untrusted plan', () => {
+    const plan = normalizePlan(
+      [
+        { name: ' Ada ', priorities: { 0: 3, 7: 2, x: 1, 1: 0 }, notes: { 1: 'ok', 9: 'gone' } },
+        { name: 'Ada', priorities: {} },
+        { name: '', priorities: {} },
+        'nope',
+      ],
+      3,
+    );
+    expect(plan).toEqual([{ name: 'Ada', priorities: { 0: 3 }, notes: { 1: 'ok' } }]);
   });
 });

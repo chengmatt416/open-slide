@@ -668,6 +668,16 @@ export const zhCN: Locale = {
     page: '页码',
     laser: '激光笔',
     laserHint: '在幻灯片上拖动即可指示',
+    speakersTitle: '编辑器中设置的讲者',
+    editSpeakers: '打开编辑器',
+    speakersNone: '尚未指定讲者。',
+    speakerPages: '{count} 页',
+    speakersHint: '请在编辑器的“讲者”面板逐页指定讲者。开启场次后，每位讲者都会获得专属链接。',
+    current: '当前页',
+    priority: '优先级（0 = 不在本页）',
+    priorityHint:
+      '页面由指定的讲者控制：在线且优先级最高者主导，同级共同控制。若该页的讲者都不在线，任何遥控器均可控制。主持人随时可翻页。',
+    controlledBy: '由 {names} 控制',
     removePresenter: '移除 {name} 并断开其设备',
     noProjection: '请先在电脑上开始演示，才能使用此遥控器。',
     local: '此地址只能在本机使用。请在可信网络中运行 open-slide dev --host，让手机可以加入。',
@@ -711,6 +721,11 @@ export const zhCN: Locale = {
     renameSpeaker: '重命名讲者',
     emptyRoster: '添加将负责这份演示文稿的讲者。',
     add: '添加',
+    soloHint: '这位讲者控制本页。',
+    sharedHint: '优先级最高者主导，同级共同控制。',
+    priority: '优先级',
+    lowerPriority: '降低 {name} 的优先级',
+    raisePriority: '提高 {name} 的优先级',
   },
 
   themes: {

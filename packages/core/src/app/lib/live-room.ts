@@ -4,7 +4,14 @@ export const showsSlides = (mode: LiveMode) => mode === 'both' || mode === 'slid
 export const showsQuestions = (mode: LiveMode) => mode === 'both' || mode === 'qa';
 
 type Question = { id: string; text: string; answered: boolean; voters: string[] };
-type Presenter = { name: string; key: string };
+type Presenter = { name: string; key: string; priorities: Record<number, number> };
+
+// A speaker from the editor's plan: who leads which pages, and their notes.
+export type PresenterPlan = {
+  name: string;
+  priorities: Record<number, number>;
+  notes: Record<number, string>;
+};
 
 export type LivePosition = {
   index: number;
@@ -50,6 +57,7 @@ export type LiveView = {
   presenters?: Array<Presenter & { devices: number }>;
   me?: string;
   canControl?: boolean;
+  leaders?: string[];
 };
 
 export type RoomAction =
@@ -61,6 +69,7 @@ export type RoomAction =
   | { type: 'position'; position: LivePosition }
   | { type: 'invite'; name: string }
   | { type: 'remove'; key: string }
+  | { type: 'priority'; key: string; page: number; value: number }
   | { type: 'navigate'; command: Navigation; revision: number }
   | { type: 'note'; page: number; text: string }
   | { type: 'laser'; point: LaserPoint | null }
@@ -91,6 +100,7 @@ export const LIVE_TTL = 12 * 60 * 60 * 1000;
 export const QUESTION_MAX = 500;
 export const NOTE_MAX = 4000;
 export const NAME_MAX = 40;
+export const PRIORITY_MAX = 99;
 const MAX_QUESTIONS = 150;
 const MAX_VOTES = 20000;
 const MAX_PRESENTERS = 24;
@@ -148,16 +158,61 @@ function isNavigation(command: Navigation | undefined, pageCount: number) {
 
 const isMode = (mode: unknown): mode is LiveMode => LIVE_MODES.includes(mode as LiveMode);
 
-export function newRoom(title: unknown, mode: unknown = 'qa'): RoomData | null {
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  !!value && typeof value === 'object' && !Array.isArray(value);
+
+export function normalizePlan(raw: unknown, pageCount: number): PresenterPlan[] {
+  if (!Array.isArray(raw)) return [];
+  const names = new Set<string>();
+  const plan: PresenterPlan[] = [];
+  let budget = NOTES_BUDGET;
+  for (const item of raw) {
+    if (plan.length >= MAX_PRESENTERS) break;
+    if (!isRecord(item) || typeof item.name !== 'string') continue;
+    const name = item.name.trim().slice(0, NAME_MAX);
+    if (!name || names.has(name)) continue;
+    names.add(name);
+    const entry: PresenterPlan = { name, priorities: {}, notes: {} };
+    for (const [page, value] of Object.entries(isRecord(item.priorities) ? item.priorities : {})) {
+      const index = Number(page);
+      if (/^\d+$/.test(page) && integer(index, pageCount) && integer(value, PRIORITY_MAX + 1))
+        if (value > 0) entry.priorities[index] = value;
+    }
+    for (const [page, text] of Object.entries(isRecord(item.notes) ? item.notes : {})) {
+      const index = Number(page);
+      if (!/^\d+$/.test(page) || !integer(index, pageCount) || typeof text !== 'string') continue;
+      const clipped = text.slice(0, NOTE_MAX);
+      if (!clipped.trim() || clipped.length > budget) continue;
+      budget -= clipped.length;
+      entry.notes[index] = clipped;
+    }
+    plan.push(entry);
+  }
+  return plan;
+}
+
+export function newRoom(
+  title: unknown,
+  mode: unknown = 'qa',
+  plan?: unknown,
+  pageCount = 0,
+): RoomData | null {
   if (typeof title !== 'string' || !isMode(mode)) return null;
+  const presenters: Presenter[] = [];
+  const notes: Record<string, string> = {};
+  for (const entry of normalizePlan(plan, pageCount)) {
+    const key = crypto.randomUUID();
+    presenters.push({ name: entry.name, key, priorities: entry.priorities });
+    for (const [page, text] of Object.entries(entry.notes)) notes[`${key}:${page}`] = text;
+  }
   return {
     host: crypto.randomUUID(),
     title: title.slice(0, 160),
     mode,
     questions: [],
     revision: 0,
-    presenters: [],
-    notes: {},
+    presenters,
+    notes,
     expires: Date.now() + LIVE_TTL,
   };
 }
@@ -182,16 +237,38 @@ export class LiveRoom {
     return undefined;
   }
 
+  private devices() {
+    const devices = new Map<string, number>();
+    for (const user of this.peers.values())
+      if (user.role === 'presenter' && user.key)
+        devices.set(user.key, (devices.get(user.key) ?? 0) + 1);
+    return devices;
+  }
+
+  // Speakers assigned to the page lead it, the highest priority first and
+  // ties sharing. When none of them is connected any remote may take over, so
+  // a lost phone can't strand the deck.
+  private leaders(devices = this.devices()) {
+    const page = this.data.position?.index ?? -1;
+    const priority = (p: Presenter) => p.priorities[page] ?? 0;
+    const online = this.data.presenters.filter((p) => devices.get(p.key));
+    const assigned = online.filter((p) => priority(p) > 0);
+    const candidates = assigned.length ? assigned : online;
+    const highest = Math.max(0, ...candidates.map(priority));
+    return candidates.filter((p) => priority(p) === highest);
+  }
+
+  private leads(user: Identity) {
+    return user.role === 'presenter' && this.leaders().some((p) => p.key === user.key);
+  }
+
   private publish() {
     const { title, mode, questions, spotlight, position, revision, presenters } = this.data;
     const connected = !!this.hostPeer;
-    const devices = new Map<string, number>();
+    const devices = this.devices();
+    const leaders = this.leaders(devices);
     let audience = 0;
-    for (const user of this.peers.values()) {
-      if (user.role === 'audience') audience++;
-      else if (user.role === 'presenter' && user.key)
-        devices.set(user.key, (devices.get(user.key) ?? 0) + 1);
-    }
+    for (const user of this.peers.values()) if (user.role === 'audience') audience++;
     const remotes = [...devices.values()].reduce((sum, n) => sum + n, 0);
     for (const [peer, user] of this.peers) {
       const host = user.role === 'host';
@@ -219,7 +296,10 @@ export class LiveRoom {
           ? presenters.map((p) => ({ ...p, devices: devices.get(p.key) ?? 0 }))
           : undefined,
         me: presenter ? presenters.find((p) => p.key === user.key)?.name : undefined,
-        canControl: presenter ? connected && !!position : undefined,
+        canControl: presenter
+          ? connected && !!position && leaders.some((p) => p.key === user.key)
+          : undefined,
+        leaders: presenter ? leaders.map((p) => p.name) : undefined,
       });
     }
   }
@@ -380,7 +460,16 @@ export class LiveRoom {
         if (!host || !name || name.length > NAME_MAX) return denied();
         if (data.presenters.some((p) => p.name === name)) return denied();
         if (data.presenters.length >= MAX_PRESENTERS) return limit();
-        data.presenters.push({ name, key: crypto.randomUUID() });
+        data.presenters.push({ name, key: crypto.randomUUID(), priorities: {} });
+        break;
+      }
+      case 'priority': {
+        const target = data.presenters.find((p) => p.key === action.key);
+        if (!host || !target || !data.position) return denied();
+        if (!integer(action.page, data.position.pageCount)) return denied();
+        if (!integer(action.value, PRIORITY_MAX + 1)) return denied();
+        if (action.value) target.priorities[action.page] = action.value;
+        else delete target.priorities[action.page];
         break;
       }
       case 'remove': {
@@ -397,7 +486,7 @@ export class LiveRoom {
       }
       case 'navigate': {
         const projection = this.hostPeer;
-        if (user.role !== 'presenter' || !projection || !data.position) return denied();
+        if (!this.leads(user) || !projection || !data.position) return denied();
         if (action.revision !== data.revision) return denied();
         if (!isNavigation(action.command, data.position.pageCount)) return denied();
         if (Date.now() < this.lockedUntil) return send(peer, { type: 'error', error: 'busy' });
@@ -405,7 +494,7 @@ export class LiveRoom {
         return send(projection, { type: 'command', command: action.command });
       }
       case 'laser': {
-        if (user.role !== 'presenter' || !this.hostPeer || !data.position) return;
+        if (!this.leads(user) || !this.hostPeer || !data.position) return;
         if (!isLaserPoint(action.point)) return;
         const now = Date.now();
         if (action.point && now - (user.lastLaser ?? 0) < LASER_INTERVAL_MS) return;

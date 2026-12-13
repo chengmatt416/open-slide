@@ -668,6 +668,16 @@ export const zhTW: Locale = {
     page: '頁碼',
     laser: '雷射筆',
     laserHint: '在投影片上拖曳即可指示',
+    speakersTitle: '編輯器中設定的講者',
+    editSpeakers: '開啟編輯器',
+    speakersNone: '尚未指定講者。',
+    speakerPages: '{count} 頁',
+    speakersHint: '請在編輯器的「講者」面板逐頁指定講者。開啟場次後，每位講者都會有專屬連結。',
+    current: '目前頁面',
+    priority: '優先權（0 = 不在本頁）',
+    priorityHint:
+      '頁面由指定的講者控制：在線且優先權最高者主導，同分共同控制。若該頁的講者皆不在線，任何遙控器皆可控制。主持人隨時可翻頁。',
+    controlledBy: '由 {names} 控制',
     removePresenter: '移除 {name} 並中斷其裝置連線',
     noProjection: '請先在電腦上開始簡報，才能使用此遙控器。',
     local:
@@ -712,6 +722,11 @@ export const zhTW: Locale = {
     renameSpeaker: '重新命名講者',
     emptyRoster: '新增將負責這份簡報的講者。',
     add: '新增',
+    soloHint: '這位講者控制本頁。',
+    sharedHint: '優先權最高者主導，同分共同控制。',
+    priority: '優先權',
+    lowerPriority: '降低 {name} 的優先權',
+    raisePriority: '提高 {name} 的優先權',
   },
 
   themes: {
