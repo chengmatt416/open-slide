@@ -75,7 +75,7 @@ export const zhCN: Locale = {
     createSlideHintPrefix: '在 agent 中执行 ',
     createSlideHintSuffix: ' 开始创建。',
     importDeck: '导入',
-    importDeckHint: '导入压缩为 ZIP 的幻灯片文件夹或 PowerPoint 文件',
+    importDeckHint: '导入压缩为 ZIP 的幻灯片文件夹、PowerPoint 文件或 PDF',
     importingDeck: '正在导入…',
     importDeckFailed: '无法导入幻灯片',
     folderEmptyTitle: '{name} 为空',

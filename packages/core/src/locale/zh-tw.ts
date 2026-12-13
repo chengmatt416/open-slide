@@ -75,7 +75,7 @@ export const zhTW: Locale = {
     createSlideHintPrefix: '在 agent 中執行 ',
     createSlideHintSuffix: ' 開始建立。',
     importDeck: '匯入',
-    importDeckHint: '匯入壓縮成 ZIP 的投影片資料夾或 PowerPoint 檔案',
+    importDeckHint: '匯入壓縮成 ZIP 的投影片資料夾、PowerPoint 檔案或 PDF',
     importingDeck: '正在匯入…',
     importDeckFailed: '無法匯入投影片',
     folderEmptyTitle: '{name} 為空',
