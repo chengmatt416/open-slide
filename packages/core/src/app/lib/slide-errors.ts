@@ -13,6 +13,14 @@ export type SlideErrorInfo = {
   componentStack?: string;
 };
 
+/** A compile error a hosted backend reported for a deck's source. */
+export class SlideCompileError extends Error {
+  constructor(readonly info: SlideErrorInfo) {
+    super(info.message);
+    this.name = 'SlideCompileError';
+  }
+}
+
 type ViteErrorPayload = {
   message?: string;
   stack?: string;
@@ -155,6 +163,7 @@ export async function describeLoadError(
   since: number,
   deckDir: string,
 ): Promise<SlideErrorInfo> {
+  if (error instanceof SlideCompileError) return error.info;
   if (!isImportFailure(error)) {
     const message = errorMessage(error);
     // Thrown by the generated `loadSlide` in virtual:open-slide/slides.

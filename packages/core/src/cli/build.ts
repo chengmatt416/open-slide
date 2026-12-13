@@ -5,11 +5,16 @@ import { createCliLogger, printHeader } from './ui.ts';
 
 export interface BuildOptions {
   outDir?: string;
+  hosted?: boolean;
 }
 
 export async function build(opts: BuildOptions = {}): Promise<void> {
   printHeader('building for production');
-  const base = await createViteConfig({ userCwd: process.cwd(), mode: 'build' });
+  const base = await createViteConfig({
+    userCwd: process.cwd(),
+    mode: 'build',
+    hosted: opts.hosted,
+  });
   const config = mergeConfig(base, {
     customLogger: createCliLogger(),
     build: {

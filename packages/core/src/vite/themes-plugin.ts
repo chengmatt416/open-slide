@@ -4,10 +4,14 @@ import path from 'node:path';
 import fg from 'fast-glob';
 import { normalizePath, type Plugin } from 'vite';
 import type { OpenSlideConfig } from '../config.ts';
+import { parseThemeFrontmatter, type ThemeFrontmatter } from '../files/theme-meta.ts';
 
 export type ThemesPluginOptions = {
   userCwd: string;
   config: OpenSlideConfig;
+  /** Themes come from a hosted backend at runtime. */
+  hosted?: boolean;
+  appRoot?: string;
 };
 
 const THEMES_VMOD = 'virtual:open-slide/themes';
@@ -16,50 +20,13 @@ function resolved(id: string): string {
   return `\0${id}`;
 }
 
-type Frontmatter = {
-  name: string;
-  description: string;
-  mode: 'dark' | 'light' | null;
-};
-
 type ParsedTheme = {
   id: string;
   file: string;
-  frontmatter: Frontmatter;
+  frontmatter: ThemeFrontmatter;
   body: string;
   demoAbs: string | null;
 };
-
-const FM_RE = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/;
-
-function parseFrontmatter(raw: string, themeId: string): { fm: Frontmatter; body: string } {
-  const match = raw.match(FM_RE);
-  const fmText = match ? match[1] : '';
-  const body = match ? match[2] : raw;
-
-  const data: Record<string, string> = {};
-  for (const line of fmText.split(/\r?\n/)) {
-    const m = line.match(/^([A-Za-z0-9_-]+)\s*:\s*(.*)$/);
-    if (!m) continue;
-    let value = m[2].trim();
-    if (
-      (value.startsWith('"') && value.endsWith('"')) ||
-      (value.startsWith("'") && value.endsWith("'"))
-    ) {
-      value = value.slice(1, -1);
-    }
-    data[m[1]] = value;
-  }
-
-  return {
-    fm: {
-      name: data.name || themeId,
-      description: data.description || '',
-      mode: data.mode === 'dark' || data.mode === 'light' ? data.mode : null,
-    },
-    body: body.trim(),
-  };
-}
 
 async function findThemes(userCwd: string, themesDir: string): Promise<string[]> {
   const abs = path.resolve(userCwd, themesDir);
@@ -71,7 +38,7 @@ async function findThemes(userCwd: string, themesDir: string): Promise<string[]>
 async function readTheme(mdAbs: string, themesRoot: string, userCwd: string): Promise<ParsedTheme> {
   const id = path.basename(mdAbs, '.md');
   const raw = await fs.readFile(mdAbs, 'utf8');
-  const { fm, body } = parseFrontmatter(raw, id);
+  const { fm, body } = parseThemeFrontmatter(raw, id);
   const demoCandidates = [`${id}.demo.tsx`, `${id}.demo.jsx`, `${id}.demo.ts`, `${id}.demo.js`];
   let demoAbs: string | null = null;
   for (const cand of demoCandidates) {
@@ -138,6 +105,10 @@ export function themesPlugin(opts: ThemesPluginOptions): Plugin {
     },
     async load(id) {
       if (id !== resolved(THEMES_VMOD)) return null;
+      if (opts.hosted && opts.appRoot) {
+        const hostedThemes = normalizePath(path.join(opts.appRoot, 'lib', 'hosted', 'themes.ts'));
+        return `export { themes, loadThemeDemo } from ${JSON.stringify(hostedThemes)};\n`;
+      }
       const files = await findThemes(userCwd, themesDir);
       const themes = await Promise.all(files.map((f) => readTheme(f, themesRoot, userCwd)));
       return generateThemesModule(themes, isDev);

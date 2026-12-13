@@ -14,6 +14,9 @@ export type OpenSlidePluginOptions = {
   userCwd: string;
   config: OpenSlideConfig;
   coreVersion: string;
+  /** Decks and folders come from a hosted backend at runtime. */
+  hosted?: boolean;
+  appRoot?: string;
 };
 
 const CONFIG_FILE = 'open-slide.config.ts';
@@ -169,6 +172,10 @@ ${cases}
 
 export function openSlidePlugin(opts: OpenSlidePluginOptions): Plugin {
   const { userCwd, config, coreVersion } = opts;
+  const hostedSlides =
+    opts.hosted && opts.appRoot
+      ? normalizePath(path.join(opts.appRoot, 'lib', 'hosted', 'slides.ts'))
+      : null;
   const slidesDir = config.slidesDir ?? 'slides';
   const slidesRoot = path.resolve(userCwd, slidesDir);
   const manifestPath = foldersManifestPath(slidesRoot);
@@ -213,6 +220,9 @@ export function openSlidePlugin(opts: OpenSlidePluginOptions): Plugin {
       return null;
     },
     async load(id) {
+      if (id === resolved(SLIDES_VMOD) && hostedSlides) {
+        return `export { slideIds, slideThemes, slideCreatedAt, loadSlide } from ${JSON.stringify(hostedSlides)};\n`;
+      }
       if (id === resolved(SLIDES_VMOD)) {
         const files = await findSlides(userCwd, slidesDir);
         const { code, ignored } = await generateSlidesModule(files, slidesRoot, isDev);
@@ -227,15 +237,19 @@ export function openSlidePlugin(opts: OpenSlidePluginOptions): Plugin {
       }
       if (id === resolved(CONFIG_VMOD)) {
         const userBuild = config.build ?? {};
-        const buildResolved = isDev
-          ? { showSlideBrowser: true, showSlideUi: true, allowHtmlDownload: true }
-          : {
-              showSlideBrowser: userBuild.showSlideBrowser ?? true,
-              showSlideUi: userBuild.showSlideUi ?? true,
-              allowHtmlDownload: userBuild.allowHtmlDownload ?? true,
-            };
+        const buildResolved =
+          isDev || hostedSlides
+            ? { showSlideBrowser: true, showSlideUi: true, allowHtmlDownload: true }
+            : {
+                showSlideBrowser: userBuild.showSlideBrowser ?? true,
+                showSlideUi: userBuild.showSlideUi ?? true,
+                allowHtmlDownload: userBuild.allowHtmlDownload ?? true,
+              };
         const resolvedConfig = { ...config, build: buildResolved, version: coreVersion };
         return `export default ${JSON.stringify(resolvedConfig)};\n`;
+      }
+      if (id === resolved(FOLDERS_VMOD) && hostedSlides) {
+        return `export default { folders: [], assignments: {} };\n`;
       }
       if (id === resolved(FOLDERS_VMOD)) {
         const manifest = await readManifest(manifestPath);

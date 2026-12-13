@@ -32,7 +32,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { useAgentStatus, useCreateDeck } from '@/lib/agent/use-agent';
-import { editable } from '@/lib/runtime';
+import { editable, hosted } from '@/lib/runtime';
 import { format, useLocale } from '@/lib/use-locale';
 import { cn, pad2 } from '@/lib/utils';
 import { ProviderLogo } from '../components/agent/provider-logo';
@@ -330,6 +330,7 @@ function SortControl({ value, onChange }: { value: SortKey; onChange: (next: Sor
 function useCreateDeckWithAgent() {
   const { enabled, provider } = useAgentStatus();
   const start = useCreateDeck();
+  if (hosted) return { provider: null, start };
   if (!enabled) return null;
   return { provider, start };
 }

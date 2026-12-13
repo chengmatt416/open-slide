@@ -1,3 +1,7 @@
+interface ImportMetaEnv {
+  readonly OPEN_SLIDE_HOSTED?: boolean;
+}
+
 declare module 'virtual:open-slide/slides' {
   import type { SlideModule } from './lib/sdk';
   export const slideIds: string[];

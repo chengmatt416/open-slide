@@ -4,6 +4,7 @@ import { Toaster } from './components/ui/sonner';
 import { TooltipProvider } from './components/ui/tooltip';
 import { WhatsNewDialog } from './components/update/whats-new-dialog';
 import { DesktopBridge } from './lib/desktop';
+import { editable } from './lib/runtime';
 import { useLocale } from './lib/use-locale';
 import { AssetsPage } from './routes/assets';
 import { Embed } from './routes/embed';
@@ -32,7 +33,7 @@ export function App() {
           <Route path="/s/:slideId" element={<Slide />} />
           <Route path="/s/:slideId/presenter" element={<Presenter />} />
           <Route path="/s/:slideId/embed" element={<Embed />} />
-          {import.meta.env.DEV && <Route path="/s/:slideId/preview" element={<Preview />} />}
+          {editable && <Route path="/s/:slideId/preview" element={<Preview />} />}
           <Route path="*" element={<NotFound />} />
         </Routes>
       </TooltipProvider>

@@ -58,6 +58,8 @@ export type CreateViteConfigOptions = {
   userCwd: string;
   config?: OpenSlideConfig;
   mode?: 'serve' | 'build';
+  /** Build for a backend that serves decks and saves edits (`open-slide build --hosted`). */
+  hosted?: boolean;
 };
 
 export async function createViteConfig(opts: CreateViteConfigOptions): Promise<InlineConfig> {
@@ -69,19 +71,21 @@ export async function createViteConfig(opts: CreateViteConfigOptions): Promise<I
   const slidesAbs = path.resolve(userCwd, slidesDir);
   const themesAbs = path.resolve(userCwd, themesDir);
   const assetsAbs = path.resolve(userCwd, assetsDir);
+  const hosted = opts.hosted ?? false;
 
   return {
     // A managed host addresses every tab from the server root.
     base: isManagedCore() ? '/' : (config.base ?? '/'),
     root: APP_ROOT,
     configFile: false,
+    define: { 'import.meta.env.OPEN_SLIDE_HOSTED': JSON.stringify(hosted) },
     envDir: userCwd,
     plugins: [
       locTagsPlugin({ userCwd, slidesDir }),
       react(),
       tailwindcss(),
-      openSlidePlugin({ userCwd, config, coreVersion: CORE_VERSION }),
-      themesPlugin({ userCwd, config }),
+      openSlidePlugin({ userCwd, config, coreVersion: CORE_VERSION, hosted, appRoot: APP_ROOT }),
+      themesPlugin({ userCwd, config, hosted, appRoot: APP_ROOT }),
       designPlugin({ userCwd }),
       apiPlugin({
         userCwd,

@@ -1,7 +1,7 @@
 import config from 'virtual:open-slide/config';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { SlideModule } from './sdk';
-import { onServerEvent } from './server-events';
+import { announceUpdate, onServerEvent } from './server-events';
 import { describeLoadError, type SlideErrorInfo } from './slide-errors';
 import { loadSlide, slideChangeIncludes } from './slides';
 
@@ -25,6 +25,7 @@ export function useSlideModule(slideId: string) {
           if (seq !== loadSeqRef.current) return;
           setSlide(mod);
           setError(null);
+          if (!reset) setTimeout(announceUpdate, 0);
         })
         .catch(async (e) => {
           const info = await describeLoadError(

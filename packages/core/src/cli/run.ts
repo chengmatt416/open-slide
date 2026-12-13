@@ -68,6 +68,7 @@ async function runSkillsDriftCheck(skillsDir: string): Promise<void> {
 
 interface BuildFlags {
   outDir?: string;
+  hosted?: boolean;
 }
 
 interface SyncFlags {
@@ -109,6 +110,7 @@ export async function run(argv: string[]): Promise<void> {
     .command('build')
     .description('Build a static site')
     .option('--out-dir <dir>', 'output directory (defaults to `dist`)')
+    .option('--hosted', 'build for a backend that serves decks and saves edits')
     .action(async (flags: BuildFlags) => {
       await assertViteResolvesToCore();
       const { build } = await import('./build.ts');

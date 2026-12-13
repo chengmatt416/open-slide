@@ -16,7 +16,9 @@
     "noFallthroughCasesInSwitch": true,
     "skipLibCheck": true,
     "paths": {
-      "@/*": ["./src/app/*"]
+      "@/*": ["./src/app/*"],
+      "@open-slide/core": ["./src/index.ts"],
+      "@open-slide/core/locale": ["./src/locale/index.ts"]
     },
     "types": ["node", "vite/client"]
   },
