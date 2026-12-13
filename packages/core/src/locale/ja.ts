@@ -75,7 +75,7 @@ export const ja: Locale = {
     createSlideHintPrefix: 'エージェントで ',
     createSlideHintSuffix: ' を実行してスライドを作成しましょう。',
     importDeck: 'インポート',
-    importDeckHint: 'ZIP に圧縮したスライドフォルダをインポート',
+    importDeckHint: 'ZIP に圧縮したスライドフォルダか PowerPoint ファイルをインポート',
     importingDeck: 'インポート中…',
     importDeckFailed: 'スライドをインポートできませんでした',
     folderEmptyTitle: '{name} は空です',
