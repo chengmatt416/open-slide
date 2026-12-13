@@ -5,11 +5,14 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  MessageCircleQuestion,
   Pause,
   Play,
+  Radio,
   RotateCcw,
   Square,
   Sun,
+  Users,
 } from 'lucide-react';
 import {
   type ComponentProps,
@@ -22,7 +25,8 @@ import {
   useState,
 } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { buttonVariants } from '@/components/ui/button';
+import { LivePanel, type LiveStats } from '@/components/live/host';
+import { Button, buttonVariants } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { hasModifier, isBackwardKey, isForwardKey, isTypingTarget } from '@/lib/keys';
@@ -70,6 +74,9 @@ export function Presenter() {
   const [ownStart, setOwnStart] = useState<number | null>(null);
   const [pausedElapsed, setPausedElapsed] = useState<number | null>(null);
   const [hasProjection, setHasProjection] = useState(false);
+  const [liveOpen, setLiveOpen] = useState(false);
+  const [liveActive, setLiveActive] = useState(false);
+  const [liveStats, setLiveStats] = useState<LiveStats | null>(null);
   const requestedRef = useRef(false);
   const t = useLocale();
   const [, setWarmedTick] = useState(0);
@@ -141,7 +148,11 @@ export function Presenter() {
       }
       // The deck-switcher menu owns its own arrow-key navigation.
       if (e.defaultPrevented) return;
-      if (isTypingTarget(e.target)) return;
+      if (
+        isTypingTarget(e.target) ||
+        (e.target instanceof Element && e.target.closest('[data-live-panel]'))
+      )
+        return;
       if (hasModifier(e)) return;
       if (e.key === ' ' && tabbedToControl && e.target instanceof HTMLButtonElement) return;
       if (isForwardKey(e)) {
@@ -261,6 +272,36 @@ export function Presenter() {
         slideTitle={slide.meta?.title ?? slideId}
         connected={hasProjection}
         onSwitchDeck={switchDeck}
+        liveButton={
+          import.meta.env.DEV && (
+            <Button
+              size="sm"
+              variant={liveOpen ? 'secondary' : 'ghost'}
+              aria-pressed={liveOpen}
+              onClick={() => setLiveOpen((open) => !open)}
+            >
+              <Radio className={cn('size-4', liveActive && 'text-emerald-400')} />
+              {t.live.title}
+              {liveActive && liveStats && (
+                <span className="ml-1 inline-flex items-center gap-1.5 font-mono text-[11px] tabular-nums text-muted-foreground">
+                  <span className="inline-flex items-center gap-0.5">
+                    <Users className="size-3" />
+                    {liveStats.audience}
+                  </span>
+                  {liveStats.questions > 0 && (
+                    <span
+                      className="inline-flex items-center gap-0.5 rounded-full bg-emerald-400/20 px-1.5 text-emerald-300"
+                      title={format(t.live.openCount, { count: liveStats.questions })}
+                    >
+                      <MessageCircleQuestion className="size-3" />
+                      {liveStats.questions}
+                    </span>
+                  )}
+                </span>
+              )}
+            </Button>
+          )
+        }
         scheduleDelta={
           slide.durations && (
             <ScheduleDelta pageTimes={pageTimes} durations={slide.durations} index={index} />
@@ -353,7 +394,21 @@ export function Presenter() {
             </div>
           </div>
 
-          <SpeakerNotes index={index} note={note} />
+          {!liveOpen && <SpeakerNotes index={index} note={note} />}
+          {(liveOpen || liveActive) && (
+            <div
+              data-live-panel
+              className={cn('min-h-0 min-w-0 flex-col', liveOpen ? 'flex' : 'hidden')}
+            >
+              <LivePanel
+                key={slideId}
+                slideId={slideId}
+                title={slide.meta?.title ?? slideId}
+                onActive={setLiveActive}
+                onStats={setLiveStats}
+              />
+            </div>
+          )}
         </div>
       </main>
     </div>
@@ -478,12 +533,14 @@ function PresenterTopBar({
   connected,
   onSwitchDeck,
   scheduleDelta,
+  liveButton,
 }: {
   slideId: string;
   slideTitle: string;
   connected: boolean;
   onSwitchDeck: (slideId: string) => void;
   scheduleDelta?: ReactNode;
+  liveButton?: ReactNode;
 }) {
   const t = useLocale();
   return (
@@ -506,6 +563,7 @@ function PresenterTopBar({
         )}
       </div>
       <div className="flex shrink-0 items-center gap-3">
+        {liveButton}
         {scheduleDelta}
         <Clock />
       </div>

@@ -9,6 +9,7 @@ import { AssetsPage } from './routes/assets';
 import { Embed } from './routes/embed';
 import { Home } from './routes/home';
 import { HomeShell } from './routes/home-shell';
+import { Live } from './routes/live';
 import { Presenter } from './routes/presenter';
 import { Preview } from './routes/preview';
 import { Slide } from './routes/slide';
@@ -33,6 +34,7 @@ export function App() {
           <Route path="/s/:slideId/presenter" element={<Presenter />} />
           <Route path="/s/:slideId/embed" element={<Embed />} />
           {import.meta.env.DEV && <Route path="/s/:slideId/preview" element={<Preview />} />}
+          {import.meta.env.DEV && <Route path="/live/:roomId" element={<Live />} />}
           <Route path="*" element={<NotFound />} />
         </Routes>
       </TooltipProvider>

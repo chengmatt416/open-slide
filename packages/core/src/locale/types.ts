@@ -648,6 +648,43 @@ export type Locale = {
     statusError: string;
   };
 
+  live: {
+    title: string;
+    intro: string;
+    start: string;
+    starting: string;
+    failed: string;
+    end: string;
+    endConfirm: string;
+    connecting: string;
+    ended: string;
+    paused: string;
+    /** template: "{count} watching" */
+    watching: string;
+    audience: string;
+    copy: string;
+    copyHint: string;
+    local: string;
+    /** template: "{count} open" */
+    openCount: string;
+    ask: string;
+    anonymous: string;
+    send: string;
+    /** template: "Questions · {count}" */
+    questions: string;
+    popular: string;
+    latest: string;
+    empty: string;
+    emptyHint: string;
+    emptyHostHint: string;
+    vote: string;
+    answer: string;
+    answered: string;
+    reopen: string;
+    denied: string;
+    limit: string;
+  };
+
   themes: {
     title: string;
     noThemesTitle: string;
