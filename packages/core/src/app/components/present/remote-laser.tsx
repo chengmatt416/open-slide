@@ -76,7 +76,7 @@ export function RemoteLaser({
       ref={dotRef}
       data-remote-laser
       aria-hidden
-      className="pointer-events-none absolute top-0 left-0 z-[60] rounded-full opacity-0"
+      className="pointer-events-none absolute top-0 left-0 z-50 rounded-full opacity-0"
       style={{
         willChange: 'transform',
         transition: TRANSITION,
