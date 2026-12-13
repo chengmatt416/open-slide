@@ -10,6 +10,7 @@ import type { SlideTransition } from '../lib/transition';
 import { useIsMobile } from '../lib/use-is-mobile';
 import { usePrefersReducedMotion } from '../lib/use-prefers-reduced-motion';
 import { OverviewGrid } from './overview-grid';
+import { PresentAudienceQuestion, type SpotlightQuestion } from './present/audience-question';
 import { PresentBlackoutOverlay } from './present/blackout-overlay';
 import { PresentControlBar } from './present/control-bar';
 import {
@@ -337,9 +338,18 @@ export function Player({
   const presenterStateRef = useRef(presenterState);
   presenterStateRef.current = presenterState;
 
+  const [audienceQuestion, setAudienceQuestion] = useState<SpotlightQuestion | null>(null);
+  const questionTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(questionTimer.current), []);
   const handlePresenterCommand = useCallback(
     (msg: PresenterCommand, send: (m: PresenterCommand) => void) => {
-      if (msg.type === 'next') goNext();
+      if (msg.type === 'question') {
+        clearTimeout(questionTimer.current);
+        setAudienceQuestion(msg.question);
+        if (msg.question) {
+          questionTimer.current = setTimeout(() => setAudienceQuestion(null), 10000);
+        }
+      } else if (msg.type === 'next') goNext();
       else if (msg.type === 'prev') goPrev();
       else if (msg.type === 'goto') {
         handleIndexChange(Math.max(0, Math.min(pages.length - 1, msg.index)));
@@ -522,6 +532,7 @@ export function Player({
       {controls && (
         <div data-osd-chrome style={{ display: 'contents' }}>
           <PresentProgressBar index={index} total={pages.length} visible={chromeVisible} />
+          {audienceQuestion && <PresentAudienceQuestion question={audienceQuestion} />}
           <PresentBlackoutOverlay mode={blackout} />
           <PresentLastSlideHint shownAt={lastSlideHintAt} />
           <PresentJumpInput pageCount={pages.length} onJump={handleIndexChange} />

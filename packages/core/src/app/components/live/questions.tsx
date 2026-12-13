@@ -1,4 +1,13 @@
-import { Check, ChevronUp, MessageCircleQuestion, Send, Trash2, Undo2 } from 'lucide-react';
+import {
+  Check,
+  ChevronUp,
+  MessageCircleQuestion,
+  MonitorOff,
+  MonitorUp,
+  Send,
+  Trash2,
+  Undo2,
+} from 'lucide-react';
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { QUESTION_MAX } from '@/lib/live-room';
@@ -22,6 +31,7 @@ export function Questions({
     (a, b) => Number(a.answered) - Number(b.answered) || (popular ? b.votes - a.votes : 0),
   );
   const open = view.questions.filter((q) => !q.answered).length;
+  const onScreen = view.questions.find((q) => q.id === view.spotlight);
   const submit = () => {
     if (!text.trim() || !view.connected) return;
     send({ type: 'ask', text: text.trim() });
@@ -64,6 +74,28 @@ export function Questions({
         </form>
       )}
 
+      {moderate && onScreen && (
+        <div className="flex items-start gap-3 rounded-lg border border-emerald-400/30 bg-emerald-400/10 p-3">
+          <MonitorUp className="mt-0.5 size-4 shrink-0 text-emerald-300" />
+          <div className="min-w-0 flex-1">
+            <p className="text-[11px] font-semibold tracking-wide text-emerald-300 uppercase">
+              {t.onScreen}
+            </p>
+            <p className="mt-0.5 line-clamp-3 text-sm leading-snug [overflow-wrap:anywhere]">
+              {onScreen.text}
+            </p>
+          </div>
+          <Button
+            size="sm"
+            variant="secondary"
+            onClick={() => send({ type: 'spotlight', id: null })}
+          >
+            <MonitorOff />
+            {t.clearScreen}
+          </Button>
+        </div>
+      )}
+
       <div className="flex items-center justify-between gap-2">
         <h2 className="font-heading text-sm font-semibold">
           {format(t.questions, { count: questions.length })}
@@ -104,11 +136,13 @@ export function Questions({
       )}
       <ul className="space-y-2">
         {questions.map((q) => {
+          const shown = q.id === view.spotlight;
           return (
             <li
               key={q.id}
               className={cn(
-                'flex items-start gap-3 rounded-xl border border-border p-3 transition-colors',
+                'flex items-start gap-3 rounded-xl border p-3 transition-colors',
+                shown ? 'border-emerald-400/50 bg-emerald-400/5' : 'border-border',
                 q.answered && 'opacity-70',
               )}
             >
@@ -139,6 +173,12 @@ export function Questions({
                   {q.text}
                 </p>
                 <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
+                  {shown && !moderate && (
+                    <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-600 dark:text-emerald-300">
+                      <MonitorUp className="size-3" />
+                      {t.onScreen}
+                    </span>
+                  )}
                   {q.answered && (
                     <span className="inline-flex items-center gap-1 text-xs text-emerald-600 dark:text-emerald-300">
                       <Check className="size-3" />
@@ -148,6 +188,17 @@ export function Questions({
                 </div>
                 {moderate && (
                   <div className="mt-2 flex flex-wrap gap-1">
+                    {!q.answered && (
+                      <Button
+                        size="sm"
+                        variant={shown ? 'brand' : 'secondary'}
+                        aria-pressed={shown}
+                        onClick={() => send({ type: 'spotlight', id: shown ? null : q.id })}
+                      >
+                        {shown ? <MonitorOff /> : <MonitorUp />}
+                        {shown ? t.hideFromScreen : t.showOnScreen}
+                      </Button>
+                    )}
                     <Button
                       size="sm"
                       variant="ghost"

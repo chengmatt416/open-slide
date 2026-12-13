@@ -1,6 +1,7 @@
 import { Check, Copy, Radio, Users } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
+import type { PresenterCommand } from '@/components/present/use-presenter-channel';
 import { Button } from '@/components/ui/button';
 import { format, useLocale } from '@/lib/use-locale';
 import { cn } from '@/lib/utils';
@@ -9,14 +10,16 @@ import { useLive } from './use-live';
 
 type Session = { id: string; key: string; network?: string };
 export type LiveStats = { audience: number; questions: number };
+type ToProjection = (message: PresenterCommand) => void;
 type Props = {
   slideId: string;
   title: string;
+  toProjection: ToProjection;
   onActive: (active: boolean) => void;
   onStats: (stats: LiveStats | null) => void;
 };
 
-export function LivePanel({ slideId, title, onActive, onStats }: Props) {
+export function LivePanel({ slideId, title, toProjection, onActive, onStats }: Props) {
   const [session, setSession] = useState<Session>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
@@ -50,6 +53,7 @@ export function LivePanel({ slideId, title, onActive, onStats }: Props) {
         <Host
           key={session.id}
           session={session}
+          toProjection={toProjection}
           onStats={onStats}
           stop={() => {
             setSession(undefined);
@@ -81,12 +85,18 @@ export function LivePanel({ slideId, title, onActive, onStats }: Props) {
   );
 }
 
+// The projection drops a question it hasn't heard about for a while, so a
+// closed presenter window can't leave one on screen.
+const SPOTLIGHT_REPEAT_MS = 4000;
+
 function Host({
   session,
+  toProjection,
   stop,
   onStats,
 }: {
   session: Session;
+  toProjection: ToProjection;
   stop: () => void;
   onStats: (stats: LiveStats | null) => void;
 }) {
@@ -104,6 +114,22 @@ function Host({
     .href;
   const openQuestions = view?.questions.filter((q) => !q.answered).length ?? 0;
   const audience = view?.audience;
+  const spotlight = view?.questions.find((q) => q.id === view.spotlight);
+  const spotlightText = spotlight?.text;
+  const spotlightVotes = spotlight?.votes ?? 0;
+
+  useEffect(() => {
+    if (spotlightText === undefined) return;
+    const show = () =>
+      toProjection({ type: 'question', question: { text: spotlightText, votes: spotlightVotes } });
+    show();
+    const timer = setInterval(show, SPOTLIGHT_REPEAT_MS);
+    return () => clearInterval(timer);
+  }, [spotlightText, spotlightVotes, toProjection]);
+  useEffect(() => {
+    if (spotlightText === undefined) return;
+    return () => toProjection({ type: 'question', question: null });
+  }, [spotlightText, toProjection]);
 
   useEffect(() => {
     if (audience === undefined) return onStats(null);

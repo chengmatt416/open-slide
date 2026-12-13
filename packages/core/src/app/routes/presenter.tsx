@@ -404,6 +404,7 @@ export function Presenter() {
                 key={slideId}
                 slideId={slideId}
                 title={slide.meta?.title ?? slideId}
+                toProjection={send}
                 onActive={setLiveActive}
                 onStats={setLiveStats}
               />

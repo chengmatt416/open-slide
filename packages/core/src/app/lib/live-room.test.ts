@@ -96,4 +96,19 @@ describe('LiveRoom', () => {
     expect(a.closed).toEqual([CLOSE_ENDED]);
     expect(onEnd).toHaveBeenCalledOnce();
   });
+
+  it('puts one question on screen for the host until it is answered', () => {
+    const { host, join, act } = room();
+    const a = join(2);
+    act(a, { type: 'ask', text: 'Shipping dates?' });
+    const id = a.view().questions[0].id;
+    act(a, { type: 'spotlight', id });
+    expect(a.messages.at(-1)).toEqual({ type: 'error', error: 'denied' });
+    act(host, { type: 'spotlight', id });
+    expect(a.view().spotlight).toBe(id);
+    act(host, { type: 'answer', id });
+    expect(a.view().spotlight).toBeUndefined();
+    act(host, { type: 'spotlight', id });
+    expect(host.messages.at(-1)).toEqual({ type: 'error', error: 'denied' });
+  });
 });

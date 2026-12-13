@@ -4,6 +4,7 @@ export type RoomData = {
   host: string;
   title: string;
   questions: Question[];
+  spotlight?: string;
   expires: number;
 };
 
@@ -15,12 +16,14 @@ export type LiveView = {
   connected: boolean;
   audience: number;
   questions: QuestionView[];
+  spotlight?: string;
 };
 
 export type RoomAction =
   | { type: 'join'; client: string; key?: string }
   | { type: 'ask'; text: string }
   | { type: 'vote' | 'answer' | 'delete'; id: string }
+  | { type: 'spotlight'; id: string | null }
   | { type: 'end' };
 
 export type RoomMessage = LiveView | { type: 'error'; error: 'denied' | 'limit' };
@@ -72,7 +75,7 @@ export class LiveRoom {
   }
 
   private publish() {
-    const { title, questions } = this.data;
+    const { title, questions, spotlight } = this.data;
     const connected = !!this.hostPeer;
     let audience = 0;
     for (const user of this.peers.values()) if (!user.host) audience++;
@@ -87,6 +90,7 @@ export class LiveRoom {
           votes: voters.length,
           voted: voters.includes(user.client),
         })),
+        spotlight,
       });
     }
   }
@@ -167,6 +171,16 @@ export class LiveRoom {
         if (!user.host || !q) return denied();
         if (action.type === 'delete') data.questions = data.questions.filter((item) => item !== q);
         else q.answered = !q.answered;
+        if (data.spotlight === q.id && (action.type === 'delete' || q.answered))
+          data.spotlight = undefined;
+        break;
+      }
+      case 'spotlight': {
+        if (!user.host) return denied();
+        if (action.id === null) data.spotlight = undefined;
+        else if (data.questions.some((item) => item.id === action.id && !item.answered))
+          data.spotlight = action.id;
+        else return denied();
         break;
       }
       case 'end':

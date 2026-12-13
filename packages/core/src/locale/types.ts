@@ -681,6 +681,11 @@ export type Locale = {
     answer: string;
     answered: string;
     reopen: string;
+    showOnScreen: string;
+    hideFromScreen: string;
+    onScreen: string;
+    clearScreen: string;
+    audienceQuestion: string;
     denied: string;
     limit: string;
   };
