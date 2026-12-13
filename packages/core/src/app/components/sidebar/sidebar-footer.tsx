@@ -33,7 +33,7 @@ export function SidebarFooter() {
         ) : (
           <span className="inline-flex cursor-default items-center">{label}</span>
         )}
-        <div className="flex shrink-0 items-center">
+        <div className="flex shrink-0 items-center" data-osd-sidebar-actions>
           <LanguageToggle />
           <ThemeToggle />
         </div>
