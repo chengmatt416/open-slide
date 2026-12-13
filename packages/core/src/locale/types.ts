@@ -160,6 +160,7 @@ export type Locale = {
     lastSlide: string;
     endOfDeck: string;
     speakerNotes: string;
+    pageSpeakers: string;
     notesTextSmaller: string;
     notesTextLarger: string;
     noNotesPrefix: string;
@@ -650,6 +651,121 @@ export type Locale = {
     statusSaved: string;
     /** template: "Save failed: {msg}" */
     statusError: string;
+  };
+
+  live: {
+    title: string;
+    intro: string;
+    start: string;
+    starting: string;
+    failed: string;
+    end: string;
+    endConfirm: string;
+    connecting: string;
+    ended: string;
+    paused: string;
+    /** template: "{count} watching" */
+    watching: string;
+    audience: string;
+    copy: string;
+    copyHint: string;
+    scan: string;
+    showQr: string;
+    hideQr: string;
+    both: string;
+    slides: string;
+    remote: string;
+    qaHint: string;
+    bothHint: string;
+    slidesHint: string;
+    remoteHint: string;
+    shareTitle: string;
+    shareWhy: string;
+    shareButton: string;
+    shareAsking: string;
+    shareLive: string;
+    shareDeclined: string;
+    shareStopped: string;
+    shareFailed: string;
+    shareUnsupported: string;
+    shareBefore: string;
+    shareAtMain: string;
+    shareFocus: string;
+    preview: string;
+    noViewers: string;
+    waiting: string;
+    fullscreen: string;
+    qa: string;
+    presenters: string;
+    privateLink: string;
+    name: string;
+    inControl: string;
+    notes: string;
+    privateNote: string;
+    busy: string;
+    page: string;
+    /** template: "Remove {name} and disconnect their devices" */
+    laser: string;
+    laserHint: string;
+    speakersTitle: string;
+    editSpeakers: string;
+    speakersNone: string;
+    speakerPages: string;
+    speakersHint: string;
+    current: string;
+    priority: string;
+    priorityHint: string;
+    controlledBy: string;
+    removePresenter: string;
+    noProjection: string;
+    local: string;
+    /** template: "{count} open" */
+    openCount: string;
+    ask: string;
+    anonymous: string;
+    send: string;
+    /** template: "Questions · {count}" */
+    questions: string;
+    popular: string;
+    latest: string;
+    empty: string;
+    emptyHint: string;
+    emptyHostHint: string;
+    vote: string;
+    answer: string;
+    answered: string;
+    reopen: string;
+    showOnScreen: string;
+    hideFromScreen: string;
+    onScreen: string;
+    clearScreen: string;
+    audienceQuestion: string;
+    denied: string;
+    limit: string;
+  };
+
+  speakersDrawer: {
+    toggle: string;
+    nobody: string;
+    onPage: string;
+    addToPage: string;
+    newSpeaker: string;
+    notesFor: string;
+    notesPlaceholder: string;
+    copyPrevious: string;
+    clearPage: string;
+    manage: string;
+    done: string;
+    removeFromPage: string;
+    removeSpeaker: string;
+    renameSpeaker: string;
+    emptyRoster: string;
+    add: string;
+    soloHint: string;
+    sharedHint: string;
+    priority: string;
+    lowerPriority: string;
+    raisePriority: string;
   };
 
   themes: {

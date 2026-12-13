@@ -109,6 +109,7 @@ import { SlideCanvas } from '../components/slide-canvas';
 import { SlideErrorBanner, SlideErrorScreen } from '../components/slide-error';
 import { isDeckWarmed, markDeckWarmed, SlidePreloadLayer } from '../components/slide-preload-layer';
 import { SlideTransitionLayer } from '../components/slide-transition-layer';
+import { SpeakersDrawer } from '../components/speakers-drawer';
 import { type ThumbnailActions, ThumbnailRail } from '../components/thumbnail-rail';
 import { exportSlideAsHtml } from '../lib/export-html';
 import { exportSlideAsPdf, isSafari, type PdfExportProgress } from '../lib/export-pdf';
@@ -123,6 +124,7 @@ import { embedCode, embedUrl } from '../lib/share-links';
 import { getPageError, usePageErrorsVersion } from '../lib/slide-errors';
 import { usePrefersReducedMotion } from '../lib/use-prefers-reduced-motion';
 import { useSlideModule } from '../lib/use-slide-module';
+import { remapSpeakerPages } from '../lib/use-speakers';
 
 const { showSlideUi, showSlideBrowser, allowHtmlDownload } = config.build;
 
@@ -343,6 +345,7 @@ export function Slide() {
               layout?: string;
             };
             if (!res.ok) throw new Error(body.error ?? `HTTP ${res.status}`);
+            remapSpeakerPages(slideId, next.order);
             return body.layout;
           },
           revert: () => {
@@ -1102,6 +1105,7 @@ export function Slide() {
                     initial={slide.notes?.[index]}
                   />
                 )}
+                {editable && <SpeakersDrawer slideId={slideId} index={index} total={pageCount} />}
                 <OverviewGrid
                   pages={pages}
                   design={slide.design}

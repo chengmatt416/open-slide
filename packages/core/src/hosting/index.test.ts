@@ -123,6 +123,24 @@ describe('createHostedApi', () => {
     expect(events).toContain('slides-changed');
   });
 
+  it("saves a deck's speakers next to it", async () => {
+    const { fs, json } = await setup();
+    expect((await json('GET', '/__speakers?slideId=intro')).body).toEqual({
+      speakers: [],
+      pages: {},
+    });
+    const saved = await json('PUT', '/__speakers', {
+      slideId: 'intro',
+      speakers: [{ id: 'a', name: 'Ada' }],
+      pages: { a: [0] },
+    });
+    expect(saved.status).toBe(200);
+    expect(JSON.parse(await fs.readFile('/project/slides/intro/speakers.json', 'utf8'))).toEqual(
+      saved.body,
+    );
+    expect((await json('GET', '/__speakers?slideId=missing')).status).toBe(404);
+  });
+
   it('uploads, lists and serves assets', async () => {
     const { call, json } = await setup();
     const png = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);

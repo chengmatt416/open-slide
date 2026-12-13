@@ -5,11 +5,14 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  MessageCircleQuestion,
   Pause,
   Play,
+  Radio,
   RotateCcw,
   Square,
   Sun,
+  Users,
 } from 'lucide-react';
 import {
   type ComponentProps,
@@ -22,10 +25,12 @@ import {
   useState,
 } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { buttonVariants } from '@/components/ui/button';
+import { LivePanel, type LiveStats } from '@/components/live/host';
+import { Button, buttonVariants } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { hasModifier, isBackwardKey, isForwardKey, isTypingTarget } from '@/lib/keys';
+import { editable } from '@/lib/runtime';
 import { useDocumentTitle } from '@/lib/use-document-title';
 import { format, useLocale } from '@/lib/use-locale';
 import { useNow } from '@/lib/use-now';
@@ -49,11 +54,14 @@ import { isDeckWarmed, markDeckWarmed, SlidePreloadLayer } from '../components/s
 import { SlidePageProvider } from '../lib/page-context';
 import { CANVAS_HEIGHT, CANVAS_WIDTH, type SlideModule } from '../lib/sdk';
 import { loadSlide, slideIds } from '../lib/slides';
+import { speakersOnPage } from '../lib/speakers';
 import { useSlideModule } from '../lib/use-slide-module';
+import { useDeckSpeakers } from '../lib/use-speakers';
 
 export function Presenter() {
   const { slideId = '' } = useParams();
   const { slide, error } = useSlideModule(slideId);
+  const speakers = useDeckSpeakers(slideId);
   useDocumentTitle(slide?.meta?.title);
 
   // Presenter view is a passive mirror of the projection window. It only
@@ -70,6 +78,9 @@ export function Presenter() {
   const [ownStart, setOwnStart] = useState<number | null>(null);
   const [pausedElapsed, setPausedElapsed] = useState<number | null>(null);
   const [hasProjection, setHasProjection] = useState(false);
+  const [liveOpen, setLiveOpen] = useState(false);
+  const [liveActive, setLiveActive] = useState(false);
+  const [liveStats, setLiveStats] = useState<LiveStats | null>(null);
   const requestedRef = useRef(false);
   const t = useLocale();
   const [, setWarmedTick] = useState(0);
@@ -141,7 +152,11 @@ export function Presenter() {
       }
       // The deck-switcher menu owns its own arrow-key navigation.
       if (e.defaultPrevented) return;
-      if (isTypingTarget(e.target)) return;
+      if (
+        isTypingTarget(e.target) ||
+        (e.target instanceof Element && e.target.closest('[data-live-panel]'))
+      )
+        return;
       if (hasModifier(e)) return;
       if (e.key === ' ' && tabbedToControl && e.target instanceof HTMLButtonElement) return;
       if (isForwardKey(e)) {
@@ -261,6 +276,36 @@ export function Presenter() {
         slideTitle={slide.meta?.title ?? slideId}
         connected={hasProjection}
         onSwitchDeck={switchDeck}
+        liveButton={
+          editable && (
+            <Button
+              size="sm"
+              variant={liveOpen ? 'secondary' : 'ghost'}
+              aria-pressed={liveOpen}
+              onClick={() => setLiveOpen((open) => !open)}
+            >
+              <Radio className={cn('size-4', liveActive && 'text-emerald-400')} />
+              {t.live.title}
+              {liveActive && liveStats && (
+                <span className="ml-1 inline-flex items-center gap-1.5 font-mono text-[11px] tabular-nums text-muted-foreground">
+                  <span className="inline-flex items-center gap-0.5">
+                    <Users className="size-3" />
+                    {liveStats.audience + liveStats.remotes}
+                  </span>
+                  {liveStats.questions > 0 && (
+                    <span
+                      className="inline-flex items-center gap-0.5 rounded-full bg-emerald-400/20 px-1.5 text-emerald-300"
+                      title={format(t.live.openCount, { count: liveStats.questions })}
+                    >
+                      <MessageCircleQuestion className="size-3" />
+                      {liveStats.questions}
+                    </span>
+                  )}
+                </span>
+              )}
+            </Button>
+          )
+        }
         scheduleDelta={
           slide.durations && (
             <ScheduleDelta pageTimes={pageTimes} durations={slide.durations} index={index} />
@@ -353,7 +398,26 @@ export function Presenter() {
             </div>
           </div>
 
-          <SpeakerNotes index={index} note={note} />
+          {!liveOpen && (
+            <SpeakerNotes index={index} note={note} speakers={speakersOnPage(speakers, index)} />
+          )}
+          {(liveOpen || liveActive) && (
+            <div
+              data-live-panel
+              className={cn('min-h-0 min-w-0 flex-col', liveOpen ? 'flex' : 'hidden')}
+            >
+              <LivePanel
+                key={slideId}
+                slideId={slideId}
+                title={slide.meta?.title ?? slideId}
+                pageCount={total}
+                state={state}
+                toProjection={send}
+                onActive={setLiveActive}
+                onStats={setLiveStats}
+              />
+            </div>
+          )}
         </div>
       </main>
     </div>
@@ -478,12 +542,14 @@ function PresenterTopBar({
   connected,
   onSwitchDeck,
   scheduleDelta,
+  liveButton,
 }: {
   slideId: string;
   slideTitle: string;
   connected: boolean;
   onSwitchDeck: (slideId: string) => void;
   scheduleDelta?: ReactNode;
+  liveButton?: ReactNode;
 }) {
   const t = useLocale();
   return (
@@ -506,6 +572,7 @@ function PresenterTopBar({
         )}
       </div>
       <div className="flex shrink-0 items-center gap-3">
+        {liveButton}
         {scheduleDelta}
         <Clock />
       </div>
@@ -950,8 +1017,19 @@ const NOTES_FONT_SIZES = [11, 12, 13.5, 15, 17, 20, 24, 28];
 const NOTES_FONT_SIZE_DEFAULT_INDEX = 3;
 const NOTES_FONT_SIZE_STORAGE_KEY = 'open-slide:presenter-notes-font-size';
 
-function SpeakerNotes({ index, note }: { index: number; note: string | undefined }) {
+type PageSpeaker = { speaker: string; name: string; notes?: string };
+
+function SpeakerNotes({
+  index,
+  note,
+  speakers,
+}: {
+  index: number;
+  note: string | undefined;
+  speakers: PageSpeaker[];
+}) {
   const t = useLocale();
+  const speakerNotes = speakers.filter((s) => s.notes?.trim());
   const [sizeIndex, setSizeIndex] = useState(() => {
     if (typeof window === 'undefined') return NOTES_FONT_SIZE_DEFAULT_INDEX;
     const stored = Number(window.localStorage.getItem(NOTES_FONT_SIZE_STORAGE_KEY));
@@ -966,9 +1044,24 @@ function SpeakerNotes({ index, note }: { index: number; note: string | undefined
 
   return (
     <section className="flex min-h-48 min-w-0 flex-1 flex-col overflow-hidden rounded-[10px] bg-background shadow-edge ring-1 ring-foreground/[0.06] lg:min-h-0">
-      <div className="flex h-11 shrink-0 items-center justify-between pr-2 pl-4">
-        <span className="eyebrow">{t.presenter.speakerNotes}</span>
-        <div className="flex items-center gap-0.5">
+      <div className="flex h-11 shrink-0 items-center justify-between gap-3 pr-2 pl-4">
+        <span className="eyebrow shrink-0">{t.presenter.speakerNotes}</span>
+        {speakers.length > 0 && (
+          <ul
+            aria-label={t.presenter.pageSpeakers}
+            className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden"
+          >
+            {speakers.map((s) => (
+              <li
+                key={s.speaker}
+                className="truncate rounded-full bg-muted px-2 py-0.5 text-[11.5px] text-foreground/80"
+              >
+                {s.name}
+              </li>
+            ))}
+          </ul>
+        )}
+        <div className="flex shrink-0 items-center gap-0.5">
           <ConsoleButton
             label={t.presenter.notesTextSmaller}
             variant="ghost"
@@ -994,9 +1087,17 @@ function SpeakerNotes({ index, note }: { index: number; note: string | undefined
         className="scroll-fade min-h-0 flex-1 overflow-y-auto px-4 pb-4 leading-[1.65] text-foreground/90"
         style={{ fontSize: NOTES_FONT_SIZES[sizeIndex] }}
       >
-        {note?.trim() ? (
-          <NoteMarkdown text={note} />
-        ) : (
+        {note?.trim() && <NoteMarkdown text={note} />}
+        {speakerNotes.map((s) => (
+          <div
+            key={s.speaker}
+            className={cn(note?.trim() && 'mt-4 border-t border-border/70 pt-3')}
+          >
+            <div className="eyebrow mb-1">{s.name}</div>
+            <NoteMarkdown text={s.notes ?? ''} />
+          </div>
+        ))}
+        {!note?.trim() && speakerNotes.length === 0 && (
           <span className="text-muted-foreground">
             {t.presenter.noNotesPrefix}
             <code className="rounded-[3px] bg-muted px-1 py-0.5 font-mono text-[0.9em]">

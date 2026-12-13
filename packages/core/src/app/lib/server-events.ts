@@ -17,13 +17,18 @@ const VITE_EVENTS: Partial<Record<ServerEvent, string>> = {
   disconnect: 'vite:ws:disconnect',
 };
 
-const socket =
-  hosted && typeof window !== 'undefined'
-    ? eventSocket(eventsUrl(import.meta.env.BASE_URL, window.location))
-    : null;
+let opened: ReturnType<typeof eventSocket> | null = null;
+// Connects on first use, so a page that never listens, such as the live
+// audience view, doesn't need a signed-in session.
+function hostedSocket() {
+  if (!hosted || typeof window === 'undefined') return null;
+  opened ??= eventSocket(eventsUrl(import.meta.env.BASE_URL, window.location));
+  return opened;
+}
 
 /** Listens for a server event; returns the unsubscribe. */
 export function onServerEvent(event: ServerEvent, handler: Handler): () => void {
+  const socket = hostedSocket();
   if (socket) return socket.on(event, handler);
   const hot = import.meta.hot;
   if (!hot) return () => {};
@@ -33,16 +38,18 @@ export function onServerEvent(event: ServerEvent, handler: Handler): () => void 
 }
 
 export function sendServerEvent(event: 'open-slide:current', data: unknown): void {
+  const socket = hostedSocket();
   if (socket) socket.send(event, data);
   else import.meta.hot?.send(event, data);
 }
 
 /** A hosted backend has no HMR, so a reloaded deck announces itself. */
 export function announceUpdate(): void {
-  socket?.emit('updated');
+  hostedSocket()?.emit('updated');
 }
 
 /** Listens for raw events on the hosted socket, such as the deck list changing. */
 export function onHostedEvent(event: string, handler: Handler): () => void {
+  const socket = hostedSocket();
   return socket ? socket.on(event, handler) : () => {};
 }

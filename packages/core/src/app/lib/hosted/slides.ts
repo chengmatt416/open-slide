@@ -66,7 +66,7 @@ export function loadSlide(id: string): Promise<SlideModule> {
 
 // Like the dev server, a changed deck or theme list reloads the page, unless
 // the page is already navigating, e.g. into a deck it just created.
-if (typeof window !== 'undefined') {
+if (typeof window !== 'undefined' && res.ok) {
   let leaving = false;
   window.addEventListener('beforeunload', () => {
     leaving = true;

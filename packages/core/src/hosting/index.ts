@@ -12,9 +12,19 @@ import { folderRoutes } from '../vite/routes/folders.ts';
 import { gfontsRoutes } from '../vite/routes/gfonts.ts';
 import { importRoutes } from '../vite/routes/import.ts';
 import { slideRoutes } from '../vite/routes/slides.ts';
+import { speakerRoutes } from '../vite/routes/speakers.ts';
 import { svglRoutes } from '../vite/routes/svgl.ts';
 import { runConnect } from './connect.ts';
 
+export {
+  CLOSE_ENDED,
+  FRAME_MAX_BYTES,
+  LIVE_TTL,
+  LiveRoom,
+  newRoom,
+  type Peer,
+  type RoomData,
+} from '../app/lib/live-room.ts';
 export { resolveSlideEntry, SLIDE_ID_RE } from '../editing/slide-ops.ts';
 export { mimeForFilename } from '../files/assets.ts';
 export { foldersManifestPath, readManifest } from '../files/folders.ts';
@@ -67,6 +77,7 @@ export function createHostedApi(
     ['/__comments', commentRoutes(ctx)],
     ['/__slides', slideRoutes(ctx)],
     ['/__import', importRoutes(ctx)],
+    ['/__speakers', speakerRoutes(ctx)],
     ['/__assets', assetRoutes(ctx)],
     ['/__folders', folderRoutes(ctx)],
     ['/__notes', notesRoutes({ slidesRoot, fs: opts.fs })],

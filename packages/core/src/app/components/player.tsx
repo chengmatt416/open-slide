@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { hasModifier, isBackwardKey, isForwardKey, isTypingTarget } from '@/lib/keys';
 import { useClickPageNavigation } from '@/lib/use-click-page-navigation';
 import { useWheelPageNavigation } from '@/lib/use-wheel-page-navigation';
@@ -9,7 +9,11 @@ import type { EntryDirection, StepAggregate, StepController } from '../lib/step-
 import type { SlideTransition } from '../lib/transition';
 import { useIsMobile } from '../lib/use-is-mobile';
 import { usePrefersReducedMotion } from '../lib/use-prefers-reduced-motion';
+import { ShareBanner } from './live/share-banner';
+import { createTabStreamer, type StreamState } from './live/tab-streamer';
 import { OverviewGrid } from './overview-grid';
+import { PresentAudienceQr } from './present/audience-qr';
+import { PresentAudienceQuestion, type SpotlightQuestion } from './present/audience-question';
 import { PresentBlackoutOverlay } from './present/blackout-overlay';
 import { PresentControlBar } from './present/control-bar';
 import {
@@ -24,6 +28,7 @@ import { PresentLaserPointer } from './present/laser-pointer';
 import { PresentLastSlideHint } from './present/last-slide-hint';
 import { createPageTimes, foldPageTime } from './present/page-timer';
 import { PresentProgressBar } from './present/progress-bar';
+import { createLaserBus, RemoteLaser } from './present/remote-laser';
 import { useIdle } from './present/use-idle';
 import { usePointerNearBottom } from './present/use-pointer-near-bottom';
 import {
@@ -36,6 +41,10 @@ import { SlideCanvas } from './slide-canvas';
 import { SlideTransitionLayer } from './slide-transition-layer';
 
 const IDLE_HIDE_MS = 2000;
+// The presenter re-asks every few seconds; silence means it closed.
+const SHARE_RELEASE_MS = 9000;
+const noSubscription = () => () => {};
+const noStream = (): StreamState => 'idle';
 const BAR_HOTZONE_PX = 160;
 const MOBILE_CHROME_HIDE_MS = 2200;
 
@@ -337,9 +346,65 @@ export function Player({
   const presenterStateRef = useRef(presenterState);
   presenterStateRef.current = presenterState;
 
+  const [audienceQuestion, setAudienceQuestion] = useState<SpotlightQuestion | null>(null);
+  const questionTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const streamer = useMemo(
+    () =>
+      controls
+        ? createTabStreamer(
+            () =>
+              nudgeRef.current?.querySelector<HTMLElement>('[data-osd-canvas]')?.parentElement ??
+              null,
+          )
+        : null,
+    [controls],
+  );
+  const shareState = useSyncExternalStore(
+    streamer?.subscribe ?? noSubscription,
+    streamer?.getState ?? noStream,
+  );
+  const [shareWanted, setShareWanted] = useState(false);
+  const lastWant = useRef(0);
+  const laserBus = useMemo(createLaserBus, []);
+  const laserTarget = useCallback(() => nudgeRef.current?.querySelector('[data-osd-canvas]'), []);
+  const [remoteLaser, setRemoteLaser] = useState(false);
+  const [audienceQr, setAudienceQr] = useState<string | null>(null);
+  const qrTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(
+    () => () => {
+      clearTimeout(questionTimer.current);
+      clearTimeout(qrTimer.current);
+    },
+    [],
+  );
   const handlePresenterCommand = useCallback(
     (msg: PresenterCommand, send: (m: PresenterCommand) => void) => {
-      if (msg.type === 'next') goNext();
+      if (msg.type === 'share') {
+        if (!streamer) return;
+        if (msg.op === 'want') {
+          lastWant.current = Date.now();
+          setShareWanted(true);
+          streamer.setPace(msg.pace);
+          streamer.setSink(msg.sink ? (image) => send({ type: 'frame', image }) : null);
+          send({ type: 'share-state', state: streamer.getState() });
+        } else if (msg.op === 'release') {
+          streamer.stop();
+          setShareWanted(false);
+        } else if (msg.op === 'hold') streamer.hold(msg.ms);
+        else streamer.refresh();
+      } else if (msg.type === 'laser') {
+        laserBus.emit(msg.point);
+      } else if (msg.type === 'qr') {
+        clearTimeout(qrTimer.current);
+        setAudienceQr(msg.url);
+        if (msg.url) qrTimer.current = setTimeout(() => setAudienceQr(null), 10000);
+      } else if (msg.type === 'question') {
+        clearTimeout(questionTimer.current);
+        setAudienceQuestion(msg.question);
+        if (msg.question) {
+          questionTimer.current = setTimeout(() => setAudienceQuestion(null), 10000);
+        }
+      } else if (msg.type === 'next') goNext();
       else if (msg.type === 'prev') goPrev();
       else if (msg.type === 'goto') {
         handleIndexChange(Math.max(0, Math.min(pages.length - 1, msg.index)));
@@ -355,7 +420,7 @@ export function Player({
         if (msg.slideId !== slideId) onSwitchSlide?.(msg.slideId);
       }
     },
-    [goNext, goPrev, handleIndexChange, pages.length, slideId, onSwitchSlide],
+    [goNext, goPrev, handleIndexChange, pages.length, slideId, onSwitchSlide, streamer, laserBus],
   );
 
   const channel = usePresenterChannel(slideId ?? '__none__', (msg) => {
@@ -367,6 +432,36 @@ export function Player({
     if (!controls || !channel.available) return;
     channel.send({ type: 'state', state: presenterState });
   }, [controls, channel, presenterState]);
+
+  useEffect(() => {
+    if (streamer && channel.available) channel.send({ type: 'share-state', state: shareState });
+  }, [streamer, channel, shareState]);
+
+  useEffect(() => {
+    if (!streamer || !shareWanted) return;
+    const timer = setInterval(() => {
+      if (Date.now() - lastWant.current < SHARE_RELEASE_MS) return;
+      streamer.stop();
+      setShareWanted(false);
+    }, 3000);
+    return () => clearInterval(timer);
+  }, [streamer, shareWanted]);
+
+  useEffect(() => () => streamer?.stop(), [streamer]);
+
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const off = laserBus.subscribe((point) => {
+      if (!point) return;
+      setRemoteLaser(true);
+      clearTimeout(timer);
+      timer = setTimeout(() => setRemoteLaser(false), 1700);
+    });
+    return () => {
+      off();
+      clearTimeout(timer);
+    };
+  }, [laserBus]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -478,6 +573,13 @@ export function Player({
     controls && !overlayActive && !isMobile,
   );
   const chromeVisible = overlayActive || (isMobile ? mobileChromeVisible : pointerNearBottom);
+  // Frames are captured from the screen, so the control bar or an overlay
+  // would end up on the audience's phones.
+  // Viewers draw the remote laser themselves, so it stays out of the frames.
+  const coveredByOverlay = chromeVisible || overlayActive || laser || remoteLaser || !!blackout;
+  useEffect(() => {
+    streamer?.setPaused(coveredByOverlay);
+  }, [streamer, coveredByOverlay]);
   const idle = useIdle(IDLE_HIDE_MS, controls && !overlayActive);
 
   useEffect(() => {
@@ -519,9 +621,18 @@ export function Player({
         </SlideCanvas>
       </div>
 
+      {streamer &&
+        shareWanted &&
+        shareState !== 'live' &&
+        shareState !== 'asking' &&
+        shareState !== 'unsupported' && <ShareBanner onShare={() => void streamer.request()} />}
+
       {controls && (
         <div data-osd-chrome style={{ display: 'contents' }}>
           <PresentProgressBar index={index} total={pages.length} visible={chromeVisible} />
+          <RemoteLaser bus={laserBus} target={laserTarget} />
+          {audienceQr && <PresentAudienceQr url={audienceQr} />}
+          {audienceQuestion && <PresentAudienceQuestion question={audienceQuestion} />}
           <PresentBlackoutOverlay mode={blackout} />
           <PresentLastSlideHint shownAt={lastSlideHintAt} />
           <PresentJumpInput pageCount={pages.length} onJump={handleIndexChange} />
