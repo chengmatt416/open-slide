@@ -640,6 +640,34 @@ export const es: Locale = {
     scan: 'Escanea y únete',
     showQr: 'Mostrar QR al público',
     hideQr: 'Ocultar QR',
+    both: 'Diapositivas y preguntas',
+    slides: 'Solo diapositivas',
+    remote: 'Solo control remoto',
+    qaHint: 'El público pregunta y vota preguntas.',
+    bothHint: 'Transmite las diapositivas y recibe preguntas.',
+    slidesHint: 'Transmite solo las diapositivas.',
+    remoteHint: 'Solo móviles de ponentes. Nada público.',
+    shareTitle: 'Los móviles aún no ven tus diapositivas',
+    shareWhy:
+      'Chrome solo permite que una página lea su propia pantalla cuando lo autorizas. Así los móviles muestran exactamente lo que hay en tu portátil, sin volver a dibujar nada. Permite esta pestaña en el aviso; solo la imagen de la diapositiva llega al público.',
+    shareButton: 'Compartir esta pestaña',
+    shareAsking: 'Esperando a que permitas compartir la pestaña…',
+    shareLive: 'Enviando los fotogramas reales de la diapositiva',
+    shareDeclined: 'No se permitió compartir la pestaña, así que los móviles aún no muestran nada.',
+    shareStopped:
+      'Se detuvo el uso compartido de la pestaña. Los móviles conservan el último fotograma hasta que vuelvas a compartir.',
+    shareFailed: 'No se pudo capturar esta pestaña. Inténtalo de nuevo.',
+    shareUnsupported:
+      'Enviar fotogramas reales requiere Chrome o Edge con HTTPS o localhost. En este navegador los móviles no mostrarán nada.',
+    shareBefore:
+      'Después de empezar, haz clic una vez en «Compartir esta pestaña» en la ventana de presentación para que los móviles reciban los píxeles reales de la diapositiva.',
+    shareAtMain:
+      'Haz clic en «Compartir esta pestaña» en la ventana de presentación (la pestaña principal) y permítelo.',
+    shareFocus: 'Ir a la ventana de presentación',
+    preview: 'Vista del público',
+    noViewers: 'Esperando espectadores',
+    waiting: 'Esperando la diapositiva…',
+    fullscreen: 'Pantalla completa',
     qa: 'Preguntas',
     presenters: 'Controles',
     privateLink:

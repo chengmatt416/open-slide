@@ -1,3 +1,8 @@
+export type LiveMode = 'qa' | 'both' | 'slides' | 'remote';
+export const LIVE_MODES: readonly LiveMode[] = ['qa', 'both', 'slides', 'remote'];
+export const showsSlides = (mode: LiveMode) => mode === 'both' || mode === 'slides';
+export const showsQuestions = (mode: LiveMode) => mode === 'both' || mode === 'qa';
+
 type Question = { id: string; text: string; answered: boolean; voters: string[] };
 type Presenter = { name: string; key: string };
 
@@ -17,6 +22,7 @@ export type Navigation =
 export type RoomData = {
   host: string;
   title: string;
+  mode: LiveMode;
   questions: Question[];
   spotlight?: string;
   position?: LivePosition;
@@ -31,6 +37,7 @@ export type QuestionView = Omit<Question, 'voters'> & { votes: number; voted: bo
 export type LiveView = {
   type: 'view';
   title: string;
+  mode: LiveMode;
   connected: boolean;
   audience: number;
   remotes: number;
@@ -48,6 +55,7 @@ export type RoomAction =
   | { type: 'ask'; text: string }
   | { type: 'vote' | 'answer' | 'delete'; id: string }
   | { type: 'spotlight'; id: string | null }
+  | { type: 'mode'; mode: LiveMode }
   | { type: 'position'; position: LivePosition }
   | { type: 'invite'; name: string }
   | { type: 'remove'; key: string }
@@ -62,7 +70,7 @@ export type RoomMessage =
   | { type: 'error'; error: 'denied' | 'limit' | 'busy' };
 
 export type Peer = {
-  send(data: string): void;
+  send(data: string | ArrayBuffer): void;
   close(code: number): void;
 };
 
@@ -78,6 +86,7 @@ const MAX_VOTES = 20000;
 const MAX_PRESENTERS = 24;
 const NOTES_BUDGET = 200000;
 const ASK_INTERVAL_MS = 2000;
+export const FRAME_MAX_BYTES = 1500000;
 // Two remotes tapping at once would otherwise both apply to the page they saw.
 const NAVIGATION_LOCK_MS = 800;
 
@@ -113,11 +122,14 @@ function isNavigation(command: Navigation | undefined, pageCount: number) {
   );
 }
 
-export function newRoom(title: unknown): RoomData | null {
-  if (typeof title !== 'string') return null;
+const isMode = (mode: unknown): mode is LiveMode => LIVE_MODES.includes(mode as LiveMode);
+
+export function newRoom(title: unknown, mode: unknown = 'qa'): RoomData | null {
+  if (typeof title !== 'string' || !isMode(mode)) return null;
   return {
     host: crypto.randomUUID(),
     title: title.slice(0, 160),
+    mode,
     questions: [],
     revision: 0,
     presenters: [],
@@ -134,6 +146,7 @@ export class LiveRoom {
   readonly peers = new Map<Peer, Identity>();
   private ended = false;
   private lockedUntil = 0;
+  private frame?: ArrayBuffer;
 
   constructor(
     readonly data: RoomData,
@@ -146,7 +159,7 @@ export class LiveRoom {
   }
 
   private publish() {
-    const { title, questions, spotlight, position, revision, presenters } = this.data;
+    const { title, mode, questions, spotlight, position, revision, presenters } = this.data;
     const connected = !!this.hostPeer;
     const devices = new Map<string, number>();
     let audience = 0;
@@ -159,20 +172,25 @@ export class LiveRoom {
     for (const [peer, user] of this.peers) {
       const host = user.role === 'host';
       const presenter = user.role === 'presenter';
+      const slides = this.seesSlides(user);
       send(peer, {
         type: 'view',
         title,
+        mode,
         connected,
         audience,
         remotes,
-        questions: questions.map(({ voters, ...q }) => ({
-          ...q,
-          votes: voters.length,
-          voted: voters.includes(user.client),
-        })),
-        spotlight,
-        revision,
-        position: host || presenter ? position : undefined,
+        questions:
+          host || showsQuestions(mode)
+            ? questions.map(({ voters, ...q }) => ({
+                ...q,
+                votes: voters.length,
+                voted: voters.includes(user.client),
+              }))
+            : [],
+        spotlight: host || showsQuestions(mode) ? spotlight : undefined,
+        revision: slides ? revision : 0,
+        position: slides ? position : undefined,
         presenters: host
           ? presenters.map((p) => ({ ...p, devices: devices.get(p.key) ?? 0 }))
           : undefined,
@@ -180,6 +198,33 @@ export class LiveRoom {
         canControl: presenter ? connected && !!position : undefined,
       });
     }
+  }
+
+  private seesSlides(user: Identity) {
+    return user.role !== 'audience' || showsSlides(this.data.mode);
+  }
+
+  // A viewer joining mid-slide would otherwise see nothing until the picture
+  // next changes.
+  private replayFrame(peer: Peer) {
+    const frame = this.frame;
+    const user = this.peers.get(peer);
+    if (!frame || !user || user.role === 'host' || !this.seesSlides(user)) return;
+    if (this.data.position?.blackout) return;
+    if (new DataView(frame).getUint32(0) !== this.data.revision) return;
+    peer.send(frame);
+  }
+
+  private relayFrame(from: Peer, input: ArrayBuffer) {
+    const data = this.data;
+    if (this.peers.get(from)?.role !== 'host' || data.position?.blackout) return;
+    if (input.byteLength < 7 || input.byteLength > FRAME_MAX_BYTES) return;
+    // Four bytes of page revision, then a JPEG (which starts with FF D8).
+    const header = new DataView(input);
+    if (header.getUint32(0) !== data.revision || header.getUint16(4) !== 0xffd8) return;
+    this.frame = input;
+    for (const [peer, user] of this.peers)
+      if (peer !== from && user.role !== 'host' && this.seesSlides(user)) peer.send(input);
   }
 
   private sendNote(peer: Peer, key: string) {
@@ -207,9 +252,10 @@ export class LiveRoom {
     this.onEnd();
   }
 
-  receive(peer: Peer, input: string) {
+  receive(peer: Peer, input: string | ArrayBuffer) {
     const data = this.data;
     if (this.ended || Date.now() >= data.expires) return this.end();
+    if (typeof input !== 'string') return this.relayFrame(peer, input);
     if (input.length > 16000) return peer.close(CLOSE_REJECTED);
     let action: RoomAction;
     try {
@@ -244,6 +290,7 @@ export class LiveRoom {
       this.peers.set(peer, { client, role, key: role === 'audience' ? undefined : key });
       this.publish();
       if (role === 'presenter' && key) this.sendNote(peer, key);
+      this.replayFrame(peer);
       return;
     }
     const host = user.role === 'host';
@@ -252,7 +299,7 @@ export class LiveRoom {
     const page = data.position?.index;
     switch (action.type) {
       case 'ask': {
-        if (!this.hostPeer) return denied();
+        if (!this.hostPeer || !showsQuestions(data.mode)) return denied();
         const text = typeof action.text === 'string' ? action.text.trim() : '';
         if (!text || text.length > QUESTION_MAX) return denied();
         const now = Date.now();
@@ -264,7 +311,7 @@ export class LiveRoom {
       }
       case 'vote': {
         const q = data.questions.find((item) => item.id === action.id);
-        if (!this.hostPeer || !q || q.answered) return denied();
+        if (!this.hostPeer || !showsQuestions(data.mode) || !q || q.answered) return denied();
         const i = q.voters.indexOf(user.client);
         if (i !== -1) q.voters.splice(i, 1);
         else {
@@ -290,6 +337,11 @@ export class LiveRoom {
         else if (data.questions.some((item) => item.id === action.id && !item.answered))
           data.spotlight = action.id;
         else return denied();
+        break;
+      }
+      case 'mode': {
+        if (!host || !isMode(action.mode)) return denied();
+        data.mode = action.mode;
         break;
       }
       case 'position': {
@@ -349,6 +401,7 @@ export class LiveRoom {
         return denied();
     }
     this.publish();
+    if (action.type === 'mode') for (const other of this.peers.keys()) this.replayFrame(other);
     if (page !== data.position?.index) {
       for (const [other, identity] of this.peers)
         if (identity.role === 'presenter' && identity.key) this.sendNote(other, identity.key);

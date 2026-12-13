@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import type { StreamState } from '../live/tab-streamer';
 import type { PageTimes } from './page-timer';
 
 export type PresenterState = {
@@ -19,6 +20,12 @@ export type PresenterCommand =
   | { type: 'request-state' }
   | { type: 'question'; question: { text: string; votes: number } | null }
   | { type: 'qr'; url: string | null }
+  | { type: 'share'; op: 'want'; sink: boolean; pace: number }
+  | { type: 'share'; op: 'release' }
+  | { type: 'share'; op: 'hold'; ms: number }
+  | { type: 'share'; op: 'refresh' }
+  | { type: 'share-state'; state: StreamState }
+  | { type: 'frame'; image: ArrayBuffer }
   | { type: 'toggle-blackout'; mode: 'black' | 'white' }
   | { type: 'reset-timer' }
   | { type: 'switch-slide'; slideId: string };

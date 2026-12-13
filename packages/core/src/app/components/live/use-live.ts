@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import {
   CLOSE_ENDED,
@@ -9,6 +9,7 @@ import {
   type RoomMessage,
 } from '@/lib/live-room';
 import { useLocale } from '@/lib/use-locale';
+import { createFrameBus } from './frame-bus';
 
 // Phones usually open the dev server over plain http on the LAN, where
 // crypto.randomUUID is unavailable, so the id is built from getRandomValues.
@@ -31,11 +32,18 @@ export function useLive(id: string, key?: string, onCommand?: (command: Navigati
   const [view, setView] = useState<LiveView>();
   const [ended, setEnded] = useState(false);
   const [note, setNote] = useState<{ page: number; text: string }>();
+  const [hasFrame, setHasFrame] = useState(false);
+  const frames = useMemo(createFrameBus, []);
   const command = useRef(onCommand);
   command.current = onCommand;
-  const send = useCallback((action: RoomAction) => {
+  const send = useCallback((action: RoomAction | ArrayBuffer) => {
     const ws = socket.current;
-    if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify(action));
+    if (ws?.readyState !== WebSocket.OPEN) return;
+    // Frames are only worth sending while the socket keeps up; a stale one is
+    // replaced by the next anyway.
+    if (action instanceof ArrayBuffer) {
+      if (ws.bufferedAmount < 500000) ws.send(action);
+    } else ws.send(JSON.stringify(action));
   }, []);
 
   useEffect(() => {
@@ -49,11 +57,18 @@ export function useLive(id: string, key?: string, onCommand?: (command: Navigati
         `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/__live/${encodeURIComponent(id)}`,
       );
       socket.current = ws;
+      ws.binaryType = 'arraybuffer';
       ws.onopen = () => {
         if (!stopped) ws.send(JSON.stringify({ type: 'join', client, key }));
       };
       ws.onmessage = ({ data }) => {
-        if (stopped || typeof data !== 'string') return;
+        if (stopped) return;
+        if (data instanceof ArrayBuffer) {
+          frames.emit(new Blob([data.slice(4)], { type: 'image/jpeg' }));
+          setHasFrame(true);
+          return;
+        }
+        if (typeof data !== 'string') return;
         const message = JSON.parse(data) as RoomMessage;
         if (message.type === 'view') {
           setView(message);
@@ -68,6 +83,8 @@ export function useLive(id: string, key?: string, onCommand?: (command: Navigati
         setNote(undefined);
         if (code === CLOSE_ENDED || code === CLOSE_REJECTED || retries > 8) {
           setEnded(true);
+          frames.clear();
+          setHasFrame(false);
           return;
         }
         timer = setTimeout(connect, Math.min(8000, 500 * 2 ** retries++));
@@ -79,7 +96,7 @@ export function useLive(id: string, key?: string, onCommand?: (command: Navigati
       clearTimeout(timer);
       socket.current?.close();
     };
-  }, [id, key, t]);
+  }, [id, key, t, frames]);
 
   const editNote = (page: number, text: string) => {
     setNote({ page, text });
@@ -91,6 +108,8 @@ export function useLive(id: string, key?: string, onCommand?: (command: Navigati
     send,
     ended,
     editNote,
+    frames,
+    hasFrame,
     note: note !== undefined && note.page === page ? note.text : undefined,
   };
 }

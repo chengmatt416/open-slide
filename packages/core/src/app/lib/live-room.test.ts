@@ -12,10 +12,18 @@ import {
 function peer() {
   const messages: RoomMessage[] = [];
   const closed: number[] = [];
-  const p: Peer & { messages: RoomMessage[]; closed: number[]; view(): LiveView } = {
+  const frames: ArrayBuffer[] = [];
+  const p: Peer & {
+    messages: RoomMessage[];
+    frames: ArrayBuffer[];
+    closed: number[];
+    view(): LiveView;
+  } = {
     messages,
+    frames,
     closed,
-    send: (data) => messages.push(JSON.parse(data)),
+    send: (data) =>
+      typeof data === 'string' ? messages.push(JSON.parse(data)) : frames.push(data),
     close: (code) => closed.push(code),
     view: () => messages.filter((m): m is LiveView => m.type === 'view').at(-1) as LiveView,
   };
@@ -25,7 +33,7 @@ function peer() {
 const client = (n: number) => n.toString(16).padStart(32, '0');
 
 function room() {
-  const data = newRoom('Quarterly review');
+  const data = newRoom('Quarterly review', 'both');
   if (!data) throw new Error('room');
   const onEnd = vi.fn();
   const live = new LiveRoom(data, onEnd);
@@ -126,7 +134,7 @@ describe('LiveRoom', () => {
 
     act(host, { type: 'position', position });
     expect(remote.view()).toMatchObject({ canControl: true, position });
-    expect(audience.view().position).toBeUndefined();
+    expect(audience.view().position).toEqual(position);
     act(remote, { type: 'navigate', revision: data.revision, command: { type: 'next' } });
     expect(host.messages.at(-1)).toEqual({ type: 'command', command: { type: 'next' } });
     act(remote, { type: 'navigate', revision: data.revision, command: { type: 'next' } });
@@ -172,5 +180,34 @@ describe('LiveRoom', () => {
     const again = peer();
     act(again, { type: 'join', client: client(7), key: ada.key });
     expect(again.closed).toEqual([CLOSE_REJECTED]);
+  });
+
+  it('relays the current slide picture only to viewers that may see slides', () => {
+    const { data, host, join, act, live } = room();
+    const position = { index: 0, pageCount: 3, stepIndex: 0, stepCount: 0, blackout: null };
+    act(host, { type: 'position', position });
+    const frame = (revision: number) => {
+      const bytes = new Uint8Array(10);
+      new DataView(bytes.buffer).setUint32(0, revision);
+      bytes.set([0xff, 0xd8, 0xff], 4);
+      return bytes.buffer;
+    };
+    const early = join(2);
+    live.receive(host, frame(data.revision));
+    expect(early.frames).toHaveLength(1);
+    live.receive(host, frame(data.revision - 1));
+    live.receive(early, frame(data.revision));
+    expect(early.frames).toHaveLength(1);
+    const late = join(3);
+    expect(late.frames).toHaveLength(1);
+
+    act(host, { type: 'mode', mode: 'qa' });
+    live.receive(host, frame(data.revision));
+    expect(early.frames).toHaveLength(1);
+    expect(early.view().position).toBeUndefined();
+    act(host, { type: 'mode', mode: 'remote' });
+    act(early, { type: 'ask', text: 'Hello?' });
+    expect(early.messages.at(-1)).toEqual({ type: 'error', error: 'denied' });
+    expect(early.view().questions).toEqual([]);
   });
 });

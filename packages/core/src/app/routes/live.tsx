@@ -1,9 +1,20 @@
-import { ArrowLeft, ArrowRight, Radio, ShieldCheck, Square, Sun, Users } from 'lucide-react';
+import {
+  ArrowLeft,
+  ArrowRight,
+  Maximize,
+  Radio,
+  ShieldCheck,
+  Square,
+  Sun,
+  Users,
+} from 'lucide-react';
+import { useRef } from 'react';
 import { useLocation, useParams } from 'react-router-dom';
+import { FrameCanvas } from '@/components/live/frame-canvas';
 import { PersonalNotes, Questions } from '@/components/live/questions';
 import { type LiveConnection, useLive } from '@/components/live/use-live';
 import { Button } from '@/components/ui/button';
-import { type Navigation, pageIndexes } from '@/lib/live-room';
+import { type Navigation, pageIndexes, showsQuestions, showsSlides } from '@/lib/live-room';
 import { useDocumentTitle } from '@/lib/use-document-title';
 import { format, useLocale } from '@/lib/use-locale';
 import { cn } from '@/lib/utils';
@@ -19,6 +30,7 @@ function LivePage({ id, access }: { id: string; access?: string }) {
   const { view } = live;
   const t = useLocale().live;
   useDocumentTitle(view?.title);
+  const screen = useRef<HTMLDivElement>(null);
   if (!view)
     return (
       <main
@@ -29,9 +41,17 @@ function LivePage({ id, access }: { id: string; access?: string }) {
       </main>
     );
   const position = view.position;
+  const slides = !!access || showsSlides(view.mode);
+  const qa = showsQuestions(view.mode);
+  const onlySlides = !access && slides && !qa;
   return (
-    <main className="min-h-dvh bg-background text-foreground">
-      <header className="mx-auto flex h-14 w-full max-w-xl items-center gap-3 px-4 sm:px-6">
+    <main
+      className={cn(
+        'min-h-dvh bg-background text-foreground',
+        onlySlides && 'dark flex h-dvh flex-col bg-black',
+      )}
+    >
+      <header className="mx-auto flex h-14 w-full max-w-6xl shrink-0 items-center gap-3 px-4 sm:px-6">
         <span
           className={cn(
             'flex shrink-0 items-center gap-1.5 font-mono text-xs font-semibold tracking-wider',
@@ -57,9 +77,69 @@ function LivePage({ id, access }: { id: string; access?: string }) {
           </span>
         )}
       </header>
-      <div className="mx-auto w-full max-w-xl px-4 pb-12 sm:px-6">
+      <div
+        className={cn(
+          'mx-auto w-full',
+          onlySlides ? 'min-h-0 flex-1' : 'px-4 pb-12 sm:px-6',
+          !onlySlides &&
+            (!access && slides && qa
+              ? 'max-w-6xl gap-7 lg:grid lg:grid-cols-[1.55fr_1fr] lg:pt-6'
+              : 'max-w-xl'),
+        )}
+      >
+        {slides && (
+          <div
+            ref={screen}
+            className={cn(
+              'relative overflow-hidden bg-black text-white [container-type:size]',
+              onlySlides ? 'h-full' : 'mb-5 aspect-video rounded-xl lg:sticky lg:top-5',
+              access && 'lg:static',
+            )}
+          >
+            <div className="absolute inset-0 grid place-items-center">
+              <div className="relative aspect-video w-[min(100cqw,calc(100cqh*16/9))] overflow-hidden">
+                {position?.blackout ? (
+                  <div
+                    className={cn(
+                      'absolute inset-0',
+                      position.blackout === 'white' ? 'bg-white' : 'bg-black',
+                    )}
+                  />
+                ) : live.hasFrame ? (
+                  <FrameCanvas bus={live.frames} label={view.title} />
+                ) : (
+                  <p className="absolute inset-0 grid place-items-center text-sm text-white/70">
+                    {view.connected ? t.waiting : t.paused}
+                  </p>
+                )}
+              </div>
+            </div>
+            {!view.connected && live.hasFrame && (
+              <p className="absolute inset-x-0 top-0 bg-amber-500/90 px-3 py-1.5 text-center text-xs font-medium text-black">
+                {t.paused}
+              </p>
+            )}
+            {!access && document.fullscreenEnabled && (
+              <button
+                type="button"
+                aria-label={t.fullscreen}
+                className="absolute right-2 bottom-2 rounded-full bg-black/55 p-3 text-white backdrop-blur"
+                onClick={() =>
+                  document.fullscreenElement
+                    ? document.exitFullscreen()
+                    : screen.current?.requestFullscreen()
+                }
+              >
+                <Maximize className="size-4" />
+              </button>
+            )}
+          </div>
+        )}
         {access && <Remote live={live} />}
-        <Questions live={live} />
+        {!access && !slides && !qa && (
+          <p className="py-12 text-center text-sm text-muted-foreground">{t.paused}</p>
+        )}
+        {qa && <Questions live={live} />}
       </div>
     </main>
   );
