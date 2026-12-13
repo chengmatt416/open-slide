@@ -75,7 +75,7 @@ export const es: Locale = {
     createSlideHintPrefix: 'Ejecuta ',
     createSlideHintSuffix: ' en tu agente para crear una.',
     importDeck: 'Importar',
-    importDeckHint: 'Importa una carpeta de presentación comprimida en ZIP',
+    importDeckHint: 'Importa una carpeta de presentación en ZIP o un archivo de PowerPoint',
     importingDeck: 'Importando…',
     importDeckFailed: 'No se pudo importar la presentación',
     folderEmptyTitle: '{name} está vacía',

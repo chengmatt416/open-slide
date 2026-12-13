@@ -34,7 +34,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { useAgentStatus, useCreateDeck } from '@/lib/agent/use-agent';
 import { openDeckInHost } from '@/lib/desktop';
-import { importDeckArchive } from '@/lib/import-deck';
+import { importDeckFile } from '@/lib/import-deck';
 import { format, useLocale } from '@/lib/use-locale';
 import { cn, pad2 } from '@/lib/utils';
 import { ProviderLogo } from '../components/agent/provider-logo';
@@ -365,7 +365,7 @@ function ImportDeckButton() {
   const importFile = async (file: File) => {
     setBusy(true);
     try {
-      const slideId = await importDeckArchive(file, file.name);
+      const slideId = await importDeckFile(file);
       // A full load picks up the new deck, which the slide list only learns about over HMR.
       if (!openDeckInHost(slideId)) {
         window.location.assign(`${import.meta.env.BASE_URL}s/${encodeURIComponent(slideId)}`);
@@ -393,7 +393,7 @@ function ImportDeckButton() {
       <input
         ref={inputRef}
         type="file"
-        accept=".zip,application/zip"
+        accept=".zip,application/zip,.pptx"
         hidden
         onChange={(e) => {
           const file = e.target.files?.[0];
