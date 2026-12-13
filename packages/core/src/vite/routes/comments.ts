@@ -1,5 +1,4 @@
-import fs from 'node:fs/promises';
-import type { ViteDevServer } from 'vite';
+import type { Connect, ViteDevServer } from 'vite';
 import {
   b64urlEncode,
   buildMarker,
@@ -38,8 +37,8 @@ type AddCommentBody = {
   page?: unknown;
 };
 
-export function registerCommentRoutes(server: ViteDevServer, ctx: ApiContext): void {
-  server.middlewares.use('/__comments', async (req, res, next) => {
+export function commentRoutes(ctx: ApiContext): Connect.NextHandleFunction {
+  return async (req, res, next) => {
     const url = new URL(req.url ?? '/', 'http://local');
     const method = req.method ?? 'GET';
 
@@ -48,7 +47,7 @@ export function registerCommentRoutes(server: ViteDevServer, ctx: ApiContext): v
         const slideId = url.searchParams.get('slideId') ?? '';
         const file = resolveSlideEntryPath(ctx, slideId);
         if (!file) return json(res, 400, { error: 'invalid slideId' });
-        const source = await readSlideSource(file);
+        const source = await readSlideSource(file, ctx.fs);
         if (source === null) return json(res, 404, { error: 'slide not found' });
         return json(res, 200, { comments: resolveTargets(source, parseMarkers(source)) });
       }
@@ -67,7 +66,7 @@ export function registerCommentRoutes(server: ViteDevServer, ctx: ApiContext): v
           return json(res, 400, { error: 'missing text' });
         }
 
-        const source = await readSlideSource(file);
+        const source = await readSlideSource(file, ctx.fs);
         if (source === null) return json(res, 404, { error: 'slide not found' });
 
         const plan = findInsertion(source, body.line, body.column);
@@ -91,7 +90,7 @@ export function registerCommentRoutes(server: ViteDevServer, ctx: ApiContext): v
         const marker = buildMarker(plan, id, ts, encoded);
 
         const next = source.slice(0, plan.offset) + marker + source.slice(plan.offset);
-        await fs.writeFile(file, next, 'utf8');
+        await ctx.fs.writeFile(file, next, 'utf8');
         const markerLine = offsetToLine(next, plan.offset + 1);
         return json(res, 200, { id, line: markerLine });
       }
@@ -109,11 +108,11 @@ export function registerCommentRoutes(server: ViteDevServer, ctx: ApiContext): v
         if (!body.text || typeof body.text !== 'string') {
           return json(res, 400, { error: 'missing text' });
         }
-        const source = await readSlideSource(file);
+        const source = await readSlideSource(file, ctx.fs);
         if (source === null) return json(res, 404, { error: 'slide not found' });
         const next = updateMarkerNote(source, id, body.text);
         if (next === null) return json(res, 404, { error: 'marker not found' });
-        await fs.writeFile(file, next, 'utf8');
+        await ctx.fs.writeFile(file, next, 'utf8');
         return json(res, 200, { ok: true });
       }
 
@@ -128,12 +127,12 @@ export function registerCommentRoutes(server: ViteDevServer, ctx: ApiContext): v
         const file = resolveSlideEntryPath(ctx, slideId);
         if (!file) return json(res, 400, { error: 'invalid slideId' });
 
-        const source = await readSlideSource(file);
+        const source = await readSlideSource(file, ctx.fs);
         if (source === null) return json(res, 404, { error: 'slide not found' });
 
         const next = removeMarker(source, id);
         if (next === null) return json(res, 404, { error: 'marker not found' });
-        await fs.writeFile(file, next, 'utf8');
+        await ctx.fs.writeFile(file, next, 'utf8');
         return json(res, 200, { ok: true });
       }
 
@@ -141,5 +140,9 @@ export function registerCommentRoutes(server: ViteDevServer, ctx: ApiContext): v
     } catch (err) {
       json(res, 500, { error: String((err as Error).message ?? err) });
     }
-  });
+  };
+}
+
+export function registerCommentRoutes(server: ViteDevServer, ctx: ApiContext): void {
+  server.middlewares.use('/__comments', commentRoutes(ctx));
 }

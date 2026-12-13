@@ -52,7 +52,12 @@ function setup() {
   } as unknown as ViteDevServer;
   const close = registerAgentRoutes(
     server,
-    makeContext({ userCwd: dir, coreVersion: '0.0.0', agentEnabled: true }),
+    makeContext({
+      userCwd: dir,
+      coreVersion: '0.0.0',
+      agentEnabled: true,
+      events: { send: () => {}, reload: () => {}, slidesChanged: () => {} },
+    }),
   );
 
   // The body is sent by `end`, so a test can hold a request open mid-upload.

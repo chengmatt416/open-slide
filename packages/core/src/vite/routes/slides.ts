@@ -1,5 +1,4 @@
-import fs from 'node:fs/promises';
-import type { ViteDevServer } from 'vite';
+import type { Connect, ViteDevServer } from 'vite';
 import { addPageInSource, duplicatePageInSource } from '../../editing/page-ops.ts';
 import {
   createBlankSlideDir,
@@ -20,7 +19,6 @@ import {
 import { readManifest, writeManifest } from '../../files/folders.ts';
 import { validateMutationRequest } from '../../http/request-guard.ts';
 import { withFileLock } from '../file-lock.ts';
-import { invalidateSlidesModule } from '../open-slide-plugin.ts';
 import { recordWrite } from '../recent-writes.ts';
 import { type ApiContext, json, readBody } from './context.ts';
 
@@ -37,16 +35,20 @@ type DuplicateSlideBody = { newId?: unknown };
 type SourceEdit = { ok: true; source: string } | { ok: false; status: number; error: string };
 
 // Shares the notes lock so a notes save can't land between this read and write.
-function editSlideSource(entry: string, edit: (source: string) => SourceEdit): Promise<SourceEdit> {
+function editSlideSource(
+  ctx: ApiContext,
+  entry: string,
+  edit: (source: string) => SourceEdit,
+): Promise<SourceEdit> {
   return withFileLock(entry, async () => {
     let source: string;
     try {
-      source = await fs.readFile(entry, 'utf8');
+      source = await ctx.fs.readFile(entry, 'utf8');
     } catch {
       return { ok: false, status: 404, error: 'slide not found' };
     }
     const result = edit(source);
-    if (result.ok && result.source !== source) await fs.writeFile(entry, result.source, 'utf8');
+    if (result.ok && result.source !== source) await ctx.fs.writeFile(entry, result.source, 'utf8');
     return result;
   });
 }
@@ -65,8 +67,8 @@ function alignPageExports(
   return { source: next };
 }
 
-export function registerSlideRoutes(server: ViteDevServer, ctx: ApiContext): void {
-  server.middlewares.use('/__slides', async (req, res, next) => {
+export function slideRoutes(ctx: ApiContext): Connect.NextHandleFunction {
+  return async (req, res, next) => {
     const url = new URL(req.url ?? '/', 'http://local');
     const method = req.method ?? 'GET';
 
@@ -76,10 +78,10 @@ export function registerSlideRoutes(server: ViteDevServer, ctx: ApiContext): voi
         if (!requestCheck.ok) {
           return json(res, requestCheck.status, { error: requestCheck.error });
         }
-        const created = await createBlankSlideDir(ctx.slidesRoot);
+        const created = await createBlankSlideDir(ctx.slidesRoot, ctx.fs);
         if (!created.ok) return json(res, created.status, { error: created.error });
         recordWrite(created.file);
-        invalidateSlidesModule(server);
+        ctx.events.slidesChanged();
         return json(res, 200, { ok: true, slideId: created.slideId });
       }
 
@@ -103,7 +105,7 @@ export function registerSlideRoutes(server: ViteDevServer, ctx: ApiContext): voi
         const entry = resolveSlideEntry(ctx.slidesRoot, slideId);
         if (!entry) return json(res, 400, { error: 'invalid slideId' });
 
-        const result = await editSlideSource(entry, (source) => {
+        const result = await editSlideSource(ctx, entry, (source) => {
           const reordered = reorderDefaultExportPagesInSource(source, order);
           if (reordered === null) {
             return {
@@ -154,7 +156,7 @@ export function registerSlideRoutes(server: ViteDevServer, ctx: ApiContext): voi
         const entry = resolveSlideEntry(ctx.slidesRoot, slideId);
         if (!entry) return json(res, 400, { error: 'invalid slideId' });
 
-        const result = await editSlideSource(entry, (source) => {
+        const result = await editSlideSource(ctx, entry, (source) => {
           if (!isDelete) {
             const updated = isAdd
               ? addPageInSource(source, pageIndex)
@@ -209,14 +211,14 @@ export function registerSlideRoutes(server: ViteDevServer, ctx: ApiContext): voi
           return json(res, 400, { error: 'invalid newId' });
         }
 
-        const duplicated = await duplicateSlideDir(ctx.slidesRoot, slideId, body.newId);
+        const duplicated = await duplicateSlideDir(ctx.slidesRoot, slideId, body.newId, ctx.fs);
         if (!duplicated.ok) return json(res, duplicated.status, { error: duplicated.error });
 
-        const manifest = await readManifest(ctx.manifestPath);
+        const manifest = await readManifest(ctx.manifestPath, ctx.fs);
         const folderId = manifest.assignments[slideId];
         if (folderId) {
           manifest.assignments[duplicated.slideId] = folderId;
-          await writeManifest(ctx.manifestPath, manifest);
+          await writeManifest(ctx.manifestPath, manifest, ctx.fs);
         }
         return json(res, 200, { ok: true, slideId: duplicated.slideId });
       }
@@ -238,7 +240,7 @@ export function registerSlideRoutes(server: ViteDevServer, ctx: ApiContext): voi
         const entry = resolveSlideEntry(ctx.slidesRoot, slideId);
         if (!entry) return json(res, 400, { error: 'invalid slideId' });
 
-        const result = await editSlideSource(entry, (source) => {
+        const result = await editSlideSource(ctx, entry, (source) => {
           const updated = updateMetaTitleInSource(source, name);
           if (updated === null) {
             return {
@@ -253,7 +255,7 @@ export function registerSlideRoutes(server: ViteDevServer, ctx: ApiContext): voi
         // The TSX edit lands through Vite's normal HMR pipeline, but the
         // React state holding `slide.meta` in the editor won't re-fetch on
         // its own — tell every client to refresh so the new title shows up.
-        server.ws.send({ type: 'full-reload' });
+        ctx.events.reload();
         return json(res, 200, { ok: true, slideId, name });
       }
 
@@ -262,12 +264,12 @@ export function registerSlideRoutes(server: ViteDevServer, ctx: ApiContext): voi
         if (!requestCheck.ok) {
           return json(res, requestCheck.status, { error: requestCheck.error });
         }
-        const removed = await rmSlideDir(ctx.slidesRoot, slideId);
+        const removed = await rmSlideDir(ctx.slidesRoot, slideId, ctx.fs);
         if (!removed) return json(res, 404, { error: 'slide not found' });
 
-        const manifest = await readManifest(ctx.manifestPath);
+        const manifest = await readManifest(ctx.manifestPath, ctx.fs);
         delete manifest.assignments[slideId];
-        await writeManifest(ctx.manifestPath, manifest);
+        await writeManifest(ctx.manifestPath, manifest, ctx.fs);
         return json(res, 200, { ok: true });
       }
 
@@ -275,5 +277,9 @@ export function registerSlideRoutes(server: ViteDevServer, ctx: ApiContext): voi
     } catch (err) {
       json(res, 500, { error: String((err as Error).message ?? err) });
     }
-  });
+  };
+}
+
+export function registerSlideRoutes(server: ViteDevServer, ctx: ApiContext): void {
+  server.middlewares.use('/__slides', slideRoutes(ctx));
 }

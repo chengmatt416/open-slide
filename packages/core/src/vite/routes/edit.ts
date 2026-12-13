@@ -1,5 +1,4 @@
-import fs from 'node:fs/promises';
-import type { ViteDevServer } from 'vite';
+import type { Connect, ViteDevServer } from 'vite';
 import { applyEditBatch, type BatchEdit } from '../../editing/batch-edit.ts';
 import { applyEdit, type EditOp } from '../../editing/edit-ops.ts';
 import { applyRevertAsset } from '../../editing/revert-asset.ts';
@@ -54,8 +53,8 @@ function journalStructure(step: StructureStep): string {
   return token;
 }
 
-export function registerEditRoutes(server: ViteDevServer, ctx: ApiContext): void {
-  server.middlewares.use('/__edit', async (req, res, next) => {
+export function editRoutes(ctx: ApiContext): Connect.NextHandleFunction {
+  return async (req, res, next) => {
     const url = new URL(req.url ?? '/', 'http://local');
     const method = req.method ?? 'GET';
     if (method !== 'POST') return next();
@@ -73,13 +72,13 @@ export function registerEditRoutes(server: ViteDevServer, ctx: ApiContext): void
 
         const { line, column = 0, ops } = body;
         return await withFileLock(file, async () => {
-          const source = await readSlideSource(file);
+          const source = await readSlideSource(file, ctx.fs);
           if (source === null) return json(res, 404, { error: 'slide not found' });
 
           const result = applyEdit(source, line, column, ops);
           if (!result.ok) return json(res, result.status, { error: result.error });
           const changed = result.source !== source;
-          if (changed) await fs.writeFile(file, result.source, 'utf8');
+          if (changed) await ctx.fs.writeFile(file, result.source, 'utf8');
           return json(res, 200, { ok: true, changed });
         });
       }
@@ -98,13 +97,13 @@ export function registerEditRoutes(server: ViteDevServer, ctx: ApiContext): void
         }
 
         return await withFileLock(file, async () => {
-          const source = await readSlideSource(file);
+          const source = await readSlideSource(file, ctx.fs);
           if (source === null) return json(res, 404, { error: 'slide not found' });
 
           const result = applyRevertAsset(source, assetPath);
           if (!result.ok) return json(res, result.status, { error: result.error });
           const changed = result.source !== source;
-          if (changed) await fs.writeFile(file, result.source, 'utf8');
+          if (changed) await ctx.fs.writeFile(file, result.source, 'utf8');
           return json(res, 200, { ok: true, changed });
         });
       }
@@ -121,7 +120,7 @@ export function registerEditRoutes(server: ViteDevServer, ctx: ApiContext): void
 
         const edits = body.edits;
         return await withFileLock(file, async () => {
-          const source = await readSlideSource(file);
+          const source = await readSlideSource(file, ctx.fs);
           if (source === null) return json(res, 404, { error: 'slide not found' });
 
           const { source: updated, results, structureBase } = applyEditBatch(source, edits);
@@ -130,7 +129,7 @@ export function registerEditRoutes(server: ViteDevServer, ctx: ApiContext): void
           if (body.atomic && results.some((result) => !result.ok)) {
             return json(res, 200, { ok: true, changed: false, results, aborted: true });
           }
-          if (changed) await fs.writeFile(file, updated, 'utf8');
+          if (changed) await ctx.fs.writeFile(file, updated, 'utf8');
           const undoToken =
             structureBase !== undefined && structureBase !== updated
               ? journalStructure({ file, before: structureBase, after: updated })
@@ -151,12 +150,12 @@ export function registerEditRoutes(server: ViteDevServer, ctx: ApiContext): void
         const [from, to] =
           body.direction === 'undo' ? [step.after, step.before] : [step.before, step.after];
         return await withFileLock(file, async () => {
-          const source = await readSlideSource(file);
+          const source = await readSlideSource(file, ctx.fs);
           if (source === null) return json(res, 404, { error: 'slide not found' });
           if (source !== from) {
             return json(res, 409, { error: 'the slide changed since this step was made' });
           }
-          await fs.writeFile(file, to, 'utf8');
+          await ctx.fs.writeFile(file, to, 'utf8');
           return json(res, 200, { ok: true });
         });
       }
@@ -165,5 +164,9 @@ export function registerEditRoutes(server: ViteDevServer, ctx: ApiContext): void
     } catch (err) {
       json(res, 500, { error: String((err as Error).message ?? err) });
     }
-  });
+  };
+}
+
+export function registerEditRoutes(server: ViteDevServer, ctx: ApiContext): void {
+  server.middlewares.use('/__edit', editRoutes(ctx));
 }

@@ -1,5 +1,5 @@
-import fs from 'node:fs/promises';
 import path from 'node:path';
+import { nodeProjectFs, type ProjectFs } from './project-fs.ts';
 import { shortId } from './short-id.ts';
 
 export const FOLDER_ID_RE = /^f-[a-f0-9]{8}$/;
@@ -26,7 +26,10 @@ function emptyManifest(): FoldersManifest {
   return { folders: [], assignments: {} };
 }
 
-export async function readManifest(file: string): Promise<FoldersManifest> {
+export async function readManifest(
+  file: string,
+  fs: ProjectFs = nodeProjectFs,
+): Promise<FoldersManifest> {
   try {
     const raw = await fs.readFile(file, 'utf8');
     const parsed = JSON.parse(raw) as Partial<FoldersManifest>;
@@ -43,7 +46,11 @@ export async function readManifest(file: string): Promise<FoldersManifest> {
   }
 }
 
-export async function writeManifest(file: string, manifest: FoldersManifest): Promise<void> {
+export async function writeManifest(
+  file: string,
+  manifest: FoldersManifest,
+  fs: ProjectFs = nodeProjectFs,
+): Promise<void> {
   await fs.mkdir(path.dirname(file), { recursive: true });
   await fs.writeFile(file, `${JSON.stringify(manifest, null, 2)}\n`, 'utf8');
 }

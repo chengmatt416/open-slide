@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
-import fs from 'node:fs/promises';
 import path from 'node:path';
 import { parse as babelParse } from '@babel/parser';
+import { nodeProjectFs, type ProjectFs } from '../files/project-fs.ts';
 
 export const SLIDE_ID_RE = /^[a-z0-9_-]+$/i;
 
@@ -10,7 +10,7 @@ export const SLIDE_ID_RE = /^[a-z0-9_-]+$/i;
  * different case. ext4 keeps `Cover` and `cover` as two folders; macOS
  * and Windows usually collapse them. Listing names catches both.
  */
-async function slideIdTaken(root: string, slideId: string): Promise<boolean> {
+async function slideIdTaken(root: string, slideId: string, fs: ProjectFs): Promise<boolean> {
   let names: string[];
   try {
     names = await fs.readdir(root);
@@ -104,7 +104,11 @@ export function readMetaTitleInSource(source: string): MetaTitleRead {
   return { kind: 'missing' };
 }
 
-export async function rmSlideDir(slidesRoot: string, slideId: string): Promise<boolean> {
+export async function rmSlideDir(
+  slidesRoot: string,
+  slideId: string,
+  fs: ProjectFs = nodeProjectFs,
+): Promise<boolean> {
   if (!SLIDE_ID_RE.test(slideId)) return false;
   const dir = path.resolve(slidesRoot, slideId);
   if (!dir.startsWith(slidesRoot + path.sep)) return false;
@@ -120,6 +124,7 @@ export async function duplicateSlideDir(
   slidesRoot: string,
   slideId: string,
   desiredId?: string,
+  fs: ProjectFs = nodeProjectFs,
 ): Promise<{ ok: true; slideId: string } | { ok: false; status: number; error: string }> {
   if (!SLIDE_ID_RE.test(slideId)) return { ok: false, status: 400, error: 'invalid slideId' };
 
@@ -143,14 +148,14 @@ export async function duplicateSlideDir(
     if (!dstDir.startsWith(root + path.sep)) {
       return { ok: false, status: 400, error: 'invalid newId' };
     }
-    if (await slideIdTaken(root, newId)) {
+    if (await slideIdTaken(root, newId, fs)) {
       return { ok: false, status: 409, error: 'slide already exists' };
     }
   } else {
     let suffix = 1;
     while (true) {
       newId = suffix === 1 ? `${slideId}-copy` : `${slideId}-copy-${suffix}`;
-      if (await slideIdTaken(root, newId)) {
+      if (await slideIdTaken(root, newId, fs)) {
         suffix++;
         continue;
       }
@@ -208,6 +213,7 @@ export default [Blank] satisfies Page[];
 
 export async function createBlankSlideDir(
   slidesRoot: string,
+  fs: ProjectFs = nodeProjectFs,
 ): Promise<
   { ok: true; slideId: string; file: string } | { ok: false; status: number; error: string }
 > {
@@ -215,7 +221,7 @@ export async function createBlankSlideDir(
   await fs.mkdir(root, { recursive: true });
   for (let suffix = 1; suffix < 1000; suffix++) {
     const slideId = suffix === 1 ? 'untitled' : `untitled-${suffix}`;
-    if (await slideIdTaken(root, slideId)) continue;
+    if (await slideIdTaken(root, slideId, fs)) continue;
     const dir = path.join(root, slideId);
     try {
       await fs.mkdir(dir);
@@ -245,6 +251,7 @@ export async function renameSlideDir(
   slidesRoot: string,
   slideId: string,
   desiredId: string,
+  fs: ProjectFs = nodeProjectFs,
 ): Promise<
   | { ok: true; slideId: string; from: string; to: string }
   | { ok: false; status: number; error: string }
@@ -264,7 +271,7 @@ export async function renameSlideDir(
   for (let suffix = 1; suffix < 1000; suffix++) {
     const candidate = suffix === 1 ? desiredId : `${desiredId}-${suffix}`;
     if (candidate === slideId) return { ok: false, status: 409, error: 'slide id unchanged' };
-    if (await slideIdTaken(root, candidate)) continue;
+    if (await slideIdTaken(root, candidate, fs)) continue;
     const to = path.join(root, candidate);
     try {
       await fs.rename(from, to);

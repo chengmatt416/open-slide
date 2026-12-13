@@ -1,8 +1,9 @@
-import type { Plugin } from 'vite';
+import type { Plugin, ViteDevServer } from 'vite';
+import { invalidateSlidesModule } from './open-slide-plugin.ts';
 import { registerAgentRoutes } from './routes/agent.ts';
 import { registerAssetRoutes } from './routes/assets.ts';
 import { registerCommentRoutes } from './routes/comments.ts';
-import { type ApiPluginOptions, makeContext } from './routes/context.ts';
+import { type ApiEvents, type ApiPluginOptions, makeContext } from './routes/context.ts';
 import { registerEditRoutes } from './routes/edit.ts';
 import { registerFolderRoutes } from './routes/folders.ts';
 import { registerGfontsRoutes } from './routes/gfonts.ts';
@@ -26,7 +27,7 @@ export function apiPlugin(opts: ApiPluginOptions): Plugin {
     async configureServer(server) {
       // The outgoing agent writes its sessions out before the new one reads them.
       await running?.();
-      const ctx = makeContext(opts);
+      const ctx = makeContext({ ...opts, events: viteApiEvents(server) });
       registerWatchers(server, ctx);
       registerEditRoutes(server, ctx);
       registerCommentRoutes(server, ctx);
@@ -47,5 +48,13 @@ export function apiPlugin(opts: ApiPluginOptions): Plugin {
     async closeBundle() {
       await agents.get(this.environment)?.();
     },
+  };
+}
+
+function viteApiEvents(server: ViteDevServer): ApiEvents {
+  return {
+    send: (event, data) => server.ws.send({ type: 'custom', event, data }),
+    reload: () => server.ws.send({ type: 'full-reload' }),
+    slidesChanged: () => invalidateSlidesModule(server),
   };
 }

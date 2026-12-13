@@ -10,7 +10,7 @@ export type CurrentPluginOptions = {
   slidesDir?: string;
 };
 
-type IncomingPayload = {
+export type IncomingPayload = {
   slideId?: unknown;
   pageIndex?: unknown;
   totalPages?: unknown;
@@ -33,7 +33,7 @@ type Selection = {
   text: string;
 };
 
-type Cached = {
+export type CurrentView = {
   slideId: string;
   pageIndex: number;
   pageNumber: number;
@@ -63,6 +63,64 @@ function parseSelection(raw: unknown): Selection | null {
   };
 }
 
+/**
+ * Folds a report from the app (deck, page, selection) into the view an agent
+ * reads; null when the report names no deck yet or an invalid one.
+ */
+export function nextCurrentView(
+  cached: CurrentView | null,
+  raw: IncomingPayload,
+  slidesDir: string,
+): CurrentView | null {
+  const next: CurrentView = cached
+    ? { ...cached }
+    : {
+        slideId: '',
+        pageIndex: 0,
+        pageNumber: 1,
+        totalPages: 1,
+        slideTitle: '',
+        view: 'slides',
+        pagePath: '',
+        selection: null,
+      };
+
+  if (typeof raw?.slideId === 'string') {
+    if (!SLIDE_ID_RE.test(raw.slideId)) return null;
+
+    const totalPages =
+      typeof raw.totalPages === 'number' && Number.isFinite(raw.totalPages) && raw.totalPages > 0
+        ? Math.floor(raw.totalPages)
+        : 1;
+    const rawIndex =
+      typeof raw.pageIndex === 'number' && Number.isFinite(raw.pageIndex)
+        ? Math.floor(raw.pageIndex)
+        : 0;
+    const pageIndex = Math.max(0, Math.min(totalPages - 1, rawIndex));
+    const slideTitle = typeof raw.slideTitle === 'string' ? raw.slideTitle : raw.slideId;
+    const view = raw.view === 'assets' ? 'assets' : 'slides';
+    const pagePath = path.join(slidesDir, raw.slideId, 'index.tsx').split(path.sep).join('/');
+
+    if (cached?.slideId !== raw.slideId || cached?.pageIndex !== pageIndex) {
+      next.selection = null;
+    }
+
+    next.slideId = raw.slideId;
+    next.pageIndex = pageIndex;
+    next.pageNumber = pageIndex + 1;
+    next.totalPages = totalPages;
+    next.slideTitle = slideTitle;
+    next.view = view;
+    next.pagePath = pagePath;
+  }
+
+  if (raw && 'selection' in raw) {
+    next.selection = parseSelection(raw.selection);
+  }
+
+  return next.slideId ? next : null;
+}
+
 export function currentPlugin(opts: CurrentPluginOptions): Plugin {
   const userCwd = opts.userCwd;
   const slidesDir = opts.slidesDir ?? 'slides';
@@ -70,63 +128,15 @@ export function currentPlugin(opts: CurrentPluginOptions): Plugin {
   const outFile = path.join(outDir, 'current.json');
   const tmpFile = `${outFile}.tmp`;
 
-  let cached: Cached | null = null;
+  let cached: CurrentView | null = null;
 
   return {
     name: 'open-slide:current',
     apply: 'serve',
     configureServer(server: ViteDevServer) {
       server.ws.on('open-slide:current', async (raw: IncomingPayload) => {
-        const next: Cached = cached
-          ? { ...cached }
-          : {
-              slideId: '',
-              pageIndex: 0,
-              pageNumber: 1,
-              totalPages: 1,
-              slideTitle: '',
-              view: 'slides',
-              pagePath: '',
-              selection: null,
-            };
-
-        if (typeof raw?.slideId === 'string') {
-          if (!SLIDE_ID_RE.test(raw.slideId)) return;
-
-          const totalPages =
-            typeof raw.totalPages === 'number' &&
-            Number.isFinite(raw.totalPages) &&
-            raw.totalPages > 0
-              ? Math.floor(raw.totalPages)
-              : 1;
-          const rawIndex =
-            typeof raw.pageIndex === 'number' && Number.isFinite(raw.pageIndex)
-              ? Math.floor(raw.pageIndex)
-              : 0;
-          const pageIndex = Math.max(0, Math.min(totalPages - 1, rawIndex));
-          const slideTitle = typeof raw.slideTitle === 'string' ? raw.slideTitle : raw.slideId;
-          const view = raw.view === 'assets' ? 'assets' : 'slides';
-          const pagePath = path.join(slidesDir, raw.slideId, 'index.tsx').split(path.sep).join('/');
-
-          if (cached?.slideId !== raw.slideId || cached?.pageIndex !== pageIndex) {
-            next.selection = null;
-          }
-
-          next.slideId = raw.slideId;
-          next.pageIndex = pageIndex;
-          next.pageNumber = pageIndex + 1;
-          next.totalPages = totalPages;
-          next.slideTitle = slideTitle;
-          next.view = view;
-          next.pagePath = pagePath;
-        }
-
-        if ('selection' in raw) {
-          next.selection = parseSelection(raw.selection);
-        }
-
-        if (!next.slideId) return;
-
+        const next = nextCurrentView(cached, raw, slidesDir);
+        if (!next) return;
         cached = next;
 
         const body = { ...next, updatedAt: new Date().toISOString() };

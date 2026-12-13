@@ -1,10 +1,10 @@
-import fs from 'node:fs/promises';
 import path from 'node:path';
-import type { Plugin, ViteDevServer } from 'vite';
+import type { Connect, Plugin, ViteDevServer } from 'vite';
 import { type DesignSystem, defaultDesign } from '../app/lib/design.ts';
 import { type AstNode, parseSource, tryParse } from '../editing/babel-walk.ts';
 import { jsString } from '../editing/edit-ops.ts';
 import { resolveSlideEntry } from '../editing/slide-ops.ts';
+import { nodeProjectFs, type ProjectFs } from '../files/project-fs.ts';
 import { validateMutationRequest } from '../http/request-guard.ts';
 import { json, readBody } from './routes/context.ts';
 
@@ -350,81 +350,88 @@ export function designPlugin(opts: DesignPluginOptions): Plugin {
     name: 'open-slide:design',
     apply: 'serve',
     configureServer(server: ViteDevServer) {
-      server.middlewares.use('/__design', async (req, res, next) => {
-        const url = new URL(req.url ?? '/', 'http://local');
-        const method = req.method ?? 'GET';
-        const slideId = url.searchParams.get('slideId') ?? '';
-        const file = resolveSlideEntry(slidesRoot, slideId);
-        if (!file) return json(res, 400, { error: 'invalid slideId' });
-
-        try {
-          if (method === 'GET' && url.pathname === '/') {
-            let source: string;
-            try {
-              source = await fs.readFile(file, 'utf8');
-            } catch {
-              return json(res, 404, { error: 'slide not found' });
-            }
-            const parsed = parseSlideDesign(source);
-            if (parsed.ok) {
-              return json(res, 200, { design: parsed.design, exists: true, warning: null });
-            }
-            if (parsed.exists === false) {
-              return json(res, 200, { design: defaultDesign, exists: false, warning: null });
-            }
-            return json(res, 200, { design: defaultDesign, exists: true, warning: parsed.error });
-          }
-
-          if (method === 'PUT' && url.pathname === '/') {
-            const requestCheck = validateMutationRequest(req, { requireJsonBody: true });
-            if (!requestCheck.ok) {
-              return json(res, requestCheck.status, { error: requestCheck.error });
-            }
-            const body = (await readBody(req)) as { patch?: Partial<DesignSystem> };
-            const patch = body.patch;
-            if (!patch || typeof patch !== 'object') {
-              return json(res, 400, { error: 'missing patch object' });
-            }
-            let source: string;
-            try {
-              source = await fs.readFile(file, 'utf8');
-            } catch {
-              return json(res, 404, { error: 'slide not found' });
-            }
-            const parsed = parseSlideDesign(source);
-            const baseDesign = parsed.ok ? parsed.design : defaultDesign;
-            if (!parsed.ok && parsed.exists) {
-              return json(res, 422, { error: parsed.error });
-            }
-            const merged = mergeDesign(baseDesign, patch);
-            const written = applyDesignWrite(source, merged);
-            if (!written.ok) return json(res, written.status, { error: written.error });
-            if (written.source !== source) await fs.writeFile(file, written.source, 'utf8');
-            return json(res, 200, { ok: true, design: merged, created: written.created });
-          }
-
-          if (method === 'POST' && url.pathname === '/reset') {
-            const requestCheck = validateMutationRequest(req);
-            if (!requestCheck.ok) {
-              return json(res, requestCheck.status, { error: requestCheck.error });
-            }
-            let source: string;
-            try {
-              source = await fs.readFile(file, 'utf8');
-            } catch {
-              return json(res, 404, { error: 'slide not found' });
-            }
-            const written = applyDesignWrite(source, defaultDesign);
-            if (!written.ok) return json(res, written.status, { error: written.error });
-            if (written.source !== source) await fs.writeFile(file, written.source, 'utf8');
-            return json(res, 200, { ok: true, design: defaultDesign, created: written.created });
-          }
-
-          return next();
-        } catch (err) {
-          json(res, 500, { error: String((err as Error).message ?? err) });
-        }
-      });
+      server.middlewares.use('/__design', designRoutes({ slidesRoot, fs: nodeProjectFs }));
     },
+  };
+}
+
+export function designRoutes(opts: {
+  slidesRoot: string;
+  fs: ProjectFs;
+}): Connect.NextHandleFunction {
+  return async (req, res, next) => {
+    const url = new URL(req.url ?? '/', 'http://local');
+    const method = req.method ?? 'GET';
+    const slideId = url.searchParams.get('slideId') ?? '';
+    const file = resolveSlideEntry(opts.slidesRoot, slideId);
+    if (!file) return json(res, 400, { error: 'invalid slideId' });
+
+    try {
+      if (method === 'GET' && url.pathname === '/') {
+        let source: string;
+        try {
+          source = await opts.fs.readFile(file, 'utf8');
+        } catch {
+          return json(res, 404, { error: 'slide not found' });
+        }
+        const parsed = parseSlideDesign(source);
+        if (parsed.ok) {
+          return json(res, 200, { design: parsed.design, exists: true, warning: null });
+        }
+        if (parsed.exists === false) {
+          return json(res, 200, { design: defaultDesign, exists: false, warning: null });
+        }
+        return json(res, 200, { design: defaultDesign, exists: true, warning: parsed.error });
+      }
+
+      if (method === 'PUT' && url.pathname === '/') {
+        const requestCheck = validateMutationRequest(req, { requireJsonBody: true });
+        if (!requestCheck.ok) {
+          return json(res, requestCheck.status, { error: requestCheck.error });
+        }
+        const body = (await readBody(req)) as { patch?: Partial<DesignSystem> };
+        const patch = body.patch;
+        if (!patch || typeof patch !== 'object') {
+          return json(res, 400, { error: 'missing patch object' });
+        }
+        let source: string;
+        try {
+          source = await opts.fs.readFile(file, 'utf8');
+        } catch {
+          return json(res, 404, { error: 'slide not found' });
+        }
+        const parsed = parseSlideDesign(source);
+        const baseDesign = parsed.ok ? parsed.design : defaultDesign;
+        if (!parsed.ok && parsed.exists) {
+          return json(res, 422, { error: parsed.error });
+        }
+        const merged = mergeDesign(baseDesign, patch);
+        const written = applyDesignWrite(source, merged);
+        if (!written.ok) return json(res, written.status, { error: written.error });
+        if (written.source !== source) await opts.fs.writeFile(file, written.source, 'utf8');
+        return json(res, 200, { ok: true, design: merged, created: written.created });
+      }
+
+      if (method === 'POST' && url.pathname === '/reset') {
+        const requestCheck = validateMutationRequest(req);
+        if (!requestCheck.ok) {
+          return json(res, requestCheck.status, { error: requestCheck.error });
+        }
+        let source: string;
+        try {
+          source = await opts.fs.readFile(file, 'utf8');
+        } catch {
+          return json(res, 404, { error: 'slide not found' });
+        }
+        const written = applyDesignWrite(source, defaultDesign);
+        if (!written.ok) return json(res, written.status, { error: written.error });
+        if (written.source !== source) await opts.fs.writeFile(file, written.source, 'utf8');
+        return json(res, 200, { ok: true, design: defaultDesign, created: written.created });
+      }
+
+      return next();
+    } catch (err) {
+      json(res, 500, { error: String((err as Error).message ?? err) });
+    }
   };
 }

@@ -1,9 +1,18 @@
-import fs from 'node:fs/promises';
 import type { ServerResponse } from 'node:http';
 import path from 'node:path';
 import type { Connect } from 'vite';
 import { resolveSlideEntry } from '../../editing/slide-ops.ts';
 import { foldersManifestPath } from '../../files/folders.ts';
+import { nodeProjectFs, type ProjectFs } from '../../files/project-fs.ts';
+
+/** What the API tells open apps; the dev server sends these over its HMR socket. */
+export type ApiEvents = {
+  send(event: string, data?: unknown): void;
+  /** Every open app reloads, e.g. after a deck is renamed. */
+  reload(): void;
+  /** The deck list changed. */
+  slidesChanged(): void;
+};
 
 export type ApiContext = {
   userCwd: string;
@@ -13,6 +22,8 @@ export type ApiContext = {
   manifestPath: string;
   coreVersion: string;
   agentEnabled: boolean;
+  fs: ProjectFs;
+  events: ApiEvents;
 };
 
 export type ApiPluginOptions = {
@@ -23,7 +34,9 @@ export type ApiPluginOptions = {
   agentEnabled: boolean;
 };
 
-export function makeContext(opts: ApiPluginOptions): ApiContext {
+export function makeContext(
+  opts: ApiPluginOptions & { fs?: ProjectFs; events: ApiEvents },
+): ApiContext {
   const userCwd = opts.userCwd;
   const slidesDir = opts.slidesDir ?? 'slides';
   const assetsDir = opts.assetsDir ?? 'assets';
@@ -38,6 +51,8 @@ export function makeContext(opts: ApiPluginOptions): ApiContext {
     manifestPath,
     coreVersion: opts.coreVersion,
     agentEnabled: opts.agentEnabled,
+    fs: opts.fs ?? nodeProjectFs,
+    events: opts.events,
   };
 }
 
@@ -87,7 +102,10 @@ export function resolveSlideEntryPath(ctx: ApiContext, slideId: string): string 
   return resolveSlideEntry(ctx.slidesRoot, slideId);
 }
 
-export async function readSlideSource(file: string): Promise<string | null> {
+export async function readSlideSource(
+  file: string,
+  fs: ProjectFs = nodeProjectFs,
+): Promise<string | null> {
   try {
     return await fs.readFile(file, 'utf8');
   } catch (err) {

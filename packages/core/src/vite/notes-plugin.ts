@@ -1,9 +1,9 @@
-import fs from 'node:fs/promises';
 import path from 'node:path';
 import * as t from '@babel/types';
-import type { Plugin, ViteDevServer } from 'vite';
+import type { Connect, Plugin, ViteDevServer } from 'vite';
 import { parseSource } from '../editing/babel-walk.ts';
 import { pageLayoutOfSource, resolveSlideEntry } from '../editing/slide-ops.ts';
+import { nodeProjectFs, type ProjectFs } from '../files/project-fs.ts';
 import { validateMutationRequest } from '../http/request-guard.ts';
 import { withFileLock } from './file-lock.ts';
 import { hasRecentWrite, recordWrite } from './recent-writes.ts';
@@ -149,9 +149,12 @@ export type SaveNotesResult =
   | { ok: true; changed: boolean }
   | { ok: false; status: number; error: string; layout?: string };
 
-export function readPageLayout(file: string): Promise<string | null> {
+export function readPageLayout(
+  file: string,
+  fs: ProjectFs = nodeProjectFs,
+): Promise<string | null> {
   return withFileLock(file, async () => {
-    const source = await readSlideSource(file);
+    const source = await readSlideSource(file, fs);
     return source === null ? null : pageLayoutOfSource(source);
   });
 }
@@ -161,9 +164,10 @@ export function saveNotes(
   index: number,
   text: string,
   layout?: string,
+  fs: ProjectFs = nodeProjectFs,
 ): Promise<SaveNotesResult> {
   return withFileLock(file, async () => {
-    const source = await readSlideSource(file);
+    const source = await readSlideSource(file, fs);
     if (source === null) return { ok: false, status: 404, error: 'slide not found' };
     if (layout !== undefined) {
       const current = pageLayoutOfSource(source);
@@ -205,45 +209,52 @@ export function notesPlugin(opts: NotesPluginOptions): Plugin {
       return undefined;
     },
     configureServer(server: ViteDevServer) {
-      server.middlewares.use('/__notes', async (req, res, next) => {
-        const url = new URL(req.url ?? '/', 'http://local');
-        const method = req.method ?? 'GET';
-        if (url.pathname !== '/') return next();
-        if (method === 'GET') {
-          try {
-            const file = resolveSlideEntry(slidesRoot, url.searchParams.get('slideId') ?? '');
-            if (!file) return json(res, 400, { error: 'invalid slideId' });
-            const layout = await readPageLayout(file);
-            if (layout === null) return json(res, 404, { error: 'slide not found' });
-            return json(res, 200, { layout });
-          } catch (err) {
-            return json(res, 500, { error: String((err as Error).message ?? err) });
-          }
-        }
-        if (method !== 'PUT') return next();
-        const requestCheck = validateMutationRequest(req, { requireJsonBody: true });
-        if (!requestCheck.ok) return json(res, requestCheck.status, { error: requestCheck.error });
-
-        try {
-          const body = (await readBody(req)) as NotesBody;
-          const slideId = body.slideId ?? '';
-          const file = resolveSlideEntry(slidesRoot, slideId);
-          if (!file) return json(res, 400, { error: 'invalid slideId' });
-          if (typeof body.index !== 'number') return json(res, 400, { error: 'missing index' });
-          if (typeof body.text !== 'string') return json(res, 400, { error: 'missing text' });
-          if (body.layout !== undefined && typeof body.layout !== 'string') {
-            return json(res, 400, { error: 'invalid layout' });
-          }
-
-          const result = await saveNotes(file, body.index, body.text, body.layout);
-          if (!result.ok) {
-            return json(res, result.status, { error: result.error, layout: result.layout });
-          }
-          return json(res, 200, { ok: true, changed: result.changed });
-        } catch (err) {
-          json(res, 500, { error: String((err as Error).message ?? err) });
-        }
-      });
+      server.middlewares.use('/__notes', notesRoutes({ slidesRoot, fs: nodeProjectFs }));
     },
+  };
+}
+
+export function notesRoutes(opts: {
+  slidesRoot: string;
+  fs: ProjectFs;
+}): Connect.NextHandleFunction {
+  return async (req, res, next) => {
+    const url = new URL(req.url ?? '/', 'http://local');
+    const method = req.method ?? 'GET';
+    if (url.pathname !== '/') return next();
+    if (method === 'GET') {
+      try {
+        const file = resolveSlideEntry(opts.slidesRoot, url.searchParams.get('slideId') ?? '');
+        if (!file) return json(res, 400, { error: 'invalid slideId' });
+        const layout = await readPageLayout(file, opts.fs);
+        if (layout === null) return json(res, 404, { error: 'slide not found' });
+        return json(res, 200, { layout });
+      } catch (err) {
+        return json(res, 500, { error: String((err as Error).message ?? err) });
+      }
+    }
+    if (method !== 'PUT') return next();
+    const requestCheck = validateMutationRequest(req, { requireJsonBody: true });
+    if (!requestCheck.ok) return json(res, requestCheck.status, { error: requestCheck.error });
+
+    try {
+      const body = (await readBody(req)) as NotesBody;
+      const slideId = body.slideId ?? '';
+      const file = resolveSlideEntry(opts.slidesRoot, slideId);
+      if (!file) return json(res, 400, { error: 'invalid slideId' });
+      if (typeof body.index !== 'number') return json(res, 400, { error: 'missing index' });
+      if (typeof body.text !== 'string') return json(res, 400, { error: 'missing text' });
+      if (body.layout !== undefined && typeof body.layout !== 'string') {
+        return json(res, 400, { error: 'invalid layout' });
+      }
+
+      const result = await saveNotes(file, body.index, body.text, body.layout, opts.fs);
+      if (!result.ok) {
+        return json(res, result.status, { error: result.error, layout: result.layout });
+      }
+      return json(res, 200, { ok: true, changed: result.changed });
+    } catch (err) {
+      json(res, 500, { error: String((err as Error).message ?? err) });
+    }
   };
 }

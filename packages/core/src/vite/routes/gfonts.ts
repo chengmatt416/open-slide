@@ -1,4 +1,4 @@
-import type { ViteDevServer } from 'vite';
+import type { Connect, ViteDevServer } from 'vite';
 import { json } from './context.ts';
 
 // GET /__gfonts/search?q=&limit=     search the Google Fonts catalog (public metadata, no API key)
@@ -84,8 +84,8 @@ async function resolveFontFile(
   return { url: parsed.toString(), ext };
 }
 
-export function registerGfontsRoutes(server: ViteDevServer): void {
-  server.middlewares.use('/__gfonts', async (req, res, next) => {
+export function gfontsRoutes(): Connect.NextHandleFunction {
+  return async (req, res, next) => {
     const reqUrl = new URL(req.url ?? '/', 'http://local');
     const method = req.method ?? 'GET';
     if (method !== 'GET') return next();
@@ -124,5 +124,9 @@ export function registerGfontsRoutes(server: ViteDevServer): void {
     } catch (err) {
       json(res, 502, { error: String((err as Error).message ?? err) });
     }
-  });
+  };
+}
+
+export function registerGfontsRoutes(server: ViteDevServer): void {
+  server.middlewares.use('/__gfonts', gfontsRoutes());
 }
