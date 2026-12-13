@@ -96,6 +96,31 @@ function tinyPptx() {
   );
 }
 
+// A one-page PDF with a blue square and a line of red Helvetica text. The
+// cross-reference offsets are computed, so the file parses without repair.
+function tinyPdf() {
+  const content =
+    '0 0 1 rg 72 300 100 100 re f 1 0 0 rg BT /F1 36 Tf 72 200 Td (Shipped from a PDF) Tj ET';
+  const objects = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 640 360] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>',
+    `<< /Length ${content.length} >>\nstream\n${content}\nendstream`,
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+  ];
+  let out = '%PDF-1.4\n';
+  const offsets = objects.map((body, i) => {
+    const offset = out.length;
+    out += `${i + 1} 0 obj\n${body}\nendobj\n`;
+    return offset;
+  });
+  const xref = out.length;
+  out += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
+  out += offsets.map((offset) => `${String(offset).padStart(10, '0')} 00000 n \n`).join('');
+  out += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+  return Buffer.from(out, 'latin1');
+}
+
 test.describe('importing decks', () => {
   test('a zipped deck folder becomes a new deck', async ({ page }) => {
     const zip = zipSync({
@@ -138,6 +163,21 @@ export default [One] satisfies Page[];
     expect(source).toContain('import image1 from "./assets/image-1.png";');
     expect(source).toContain('"Mention the new region"');
     expect(await readFile(assetPath(slideId, 'image-1.png'))).toEqual(TINY_PNG);
+  });
+
+  test('a PDF becomes a deck with its artwork as an image and its text editable', async ({
+    page,
+  }) => {
+    const slideId = await importFile(page, 'Launch plan.pdf', 'application/pdf', tinyPdf());
+
+    expect(slideId).toBe('launch-plan');
+    const text = editorCanvas(page).getByText('Shipped from a PDF');
+    await expect(text).toBeVisible();
+    await expect(text).toHaveCSS('color', 'rgb(255, 0, 0)');
+    const source = await readSlideSource(slideId);
+    expect(source).toContain('import image1 from "./assets/image-1.png";');
+    const png = await readFile(assetPath(slideId, 'image-1.png'));
+    expect(png.subarray(1, 4).toString()).toBe('PNG');
   });
 
   test('a file that is not a deck is refused without creating one', async ({ page }) => {
