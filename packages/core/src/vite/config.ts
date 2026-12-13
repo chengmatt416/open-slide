@@ -9,6 +9,7 @@ import { CACHE_DIR_ENV, isManagedCore } from '../supervision.ts';
 import { apiPlugin } from './api-plugin.ts';
 import { currentPlugin } from './current-plugin.ts';
 import { designPlugin } from './design-plugin.ts';
+import { gpuPlugin } from './gpu-plugin.ts';
 import { locTagsPlugin } from './loc-tags-plugin.ts';
 import { notesPlugin } from './notes-plugin.ts';
 import { loadUserConfig, type OpenSlideConfig, openSlidePlugin } from './open-slide-plugin.ts';
@@ -86,6 +87,7 @@ export async function createViteConfig(opts: CreateViteConfigOptions): Promise<I
       tailwindcss(),
       openSlidePlugin({ userCwd, config, coreVersion: CORE_VERSION, hosted, appRoot: APP_ROOT }),
       themesPlugin({ userCwd, config, hosted, appRoot: APP_ROOT }),
+      gpuPlugin({ coreRoot: PKG_ROOT }),
       designPlugin({ userCwd }),
       apiPlugin({
         userCwd,

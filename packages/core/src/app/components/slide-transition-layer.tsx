@@ -869,6 +869,7 @@ export const SlideTransitionLayer = memo(function SlideTransitionLayer({
               isActivePage={false}
               entryDirection={outgoingEntryDirection}
               controllerRef={activeControllerRef}
+              animations={!!stepControllerRef}
             >
               <SafePage page={OutgoingPage} />
             </StepHost>
@@ -887,6 +888,7 @@ export const SlideTransitionLayer = memo(function SlideTransitionLayer({
               isActivePage
               entryDirection={entryDirection}
               controllerRef={activeControllerRef}
+              animations={!!stepControllerRef}
               onAggregateChange={onStepAggregateChange}
             >
               <SafePage page={CurrentPage} />

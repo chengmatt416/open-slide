@@ -15,6 +15,7 @@ export type EditOp =
     }
   | { kind: 'set-attr-asset'; attr: string; assetPath: string }
   | { kind: 'replace-placeholder-with-image'; assetPath: string }
+  | { kind: 'set-animate'; value: string | null }
   | { kind: 'remove-element' };
 
 export type ApplyEditResult =
@@ -1092,6 +1093,35 @@ function planAssetAttr(
   return { importSplice, attrSplice };
 }
 
+const ANIMATE_ATTR = 'data-animate';
+const ANIMATE_VALUE = /^[\w\s.;=#(),-]*$/;
+
+function planAnimateAttr(
+  source: string,
+  element: t.JSXElement,
+  value: string | null,
+): Splice | null | { error: string } {
+  const opening = element.openingElement;
+  const existing = findJsxAttr(opening, ANIMATE_ATTR);
+  const next = value?.trim() || null;
+  if (next !== null && !ANIMATE_VALUE.test(next)) return { error: 'invalid animation' };
+  const attr = next === null ? null : `${ANIMATE_ATTR}="${next}"`;
+  if (existing) {
+    if (attr) return spliceRange(existing, attr);
+    let from = existing.start ?? 0;
+    while (from > 0 && /\s/.test(source[from - 1])) from--;
+    return { from, to: existing.end ?? 0, text: '' };
+  }
+  if (!attr) {
+    return opening.attributes.some((a) => t.isJSXSpreadAttribute(a))
+      ? { error: 'animation is set in code' }
+      : null;
+  }
+  // After every other attribute, so it wins over a spread `{...animate()}`.
+  const at = opening.attributes.at(-1)?.end ?? opening.name.end ?? 0;
+  return { from: at, to: at, text: ` ${attr}` };
+}
+
 type PlaceholderEditPlan = {
   importSplice: Splice | null;
   elementSplice: Splice;
@@ -1232,6 +1262,13 @@ export function planEdit(
     } else {
       splices.push(result);
     }
+  }
+
+  for (const op of ops) {
+    if (op.kind !== 'set-animate') continue;
+    const result = planAnimateAttr(source, element, op.value);
+    if (result && 'error' in result) return { ok: false, status: 422, error: result.error };
+    if (result) splices.push(result);
   }
 
   const assetOps = ops.flatMap((op) => (op.kind === 'set-attr-asset' ? [op] : []));

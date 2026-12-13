@@ -3,6 +3,14 @@ export { ImagePlaceholder } from './app/components/image-placeholder.tsx';
 export type { MorphElementProps } from './app/components/morph-element.tsx';
 export { MorphElement } from './app/components/morph-element.tsx';
 export type {
+  AnimateOptions,
+  AnimationDirection,
+  AnimationEffect,
+  AnimationStep,
+  AnimationTrigger,
+} from './app/lib/animation/spec.ts';
+export { animate } from './app/lib/animation/spec.ts';
+export type {
   DesignFonts,
   DesignPalette,
   DesignSystem,

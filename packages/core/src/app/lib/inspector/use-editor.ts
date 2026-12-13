@@ -13,6 +13,7 @@ export type EditOp =
     }
   | { kind: 'set-attr-asset'; attr: string; assetPath: string; previewUrl: string }
   | { kind: 'replace-placeholder-with-image'; assetPath: string }
+  | { kind: 'set-animate'; value: string | null }
   | { kind: 'remove-element' };
 
 export type StructureOp =

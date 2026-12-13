@@ -1,3 +1,4 @@
+import type { AnimationSpec } from '../animation/spec';
 import type { GradientStop, Radii, Rgba } from './css';
 
 export type Rect = { x: number; y: number; w: number; h: number };
@@ -106,10 +107,28 @@ export type TextNode = NodeBase & {
 
 export type SceneNode = ShapeNode | PictureNode | TextNode;
 
+export type SceneAnimationStep = {
+  /** Index into `SceneAnimation.targets`. */
+  target: number;
+  spec: AnimationSpec;
+  group: number;
+  /** Milliseconds from the group's start, delay included. */
+  start: number;
+};
+
+export type SceneAnimation = {
+  /** Node indexes each animated element was drawn as, one list per element. */
+  targets: number[][];
+  steps: SceneAnimationStep[];
+  /** The first group plays as the slide opens. */
+  auto: boolean;
+};
+
 export type SlideScene = {
   background: Fill | null;
   nodes: SceneNode[];
   notes: string | null;
+  animation?: SceneAnimation | null;
 };
 
 export type DeckScene = {

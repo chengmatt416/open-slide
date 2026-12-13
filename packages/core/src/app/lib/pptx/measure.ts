@@ -1,4 +1,5 @@
 import { CANVAS_HEIGHT, CANVAS_WIDTH } from '../sdk';
+import { sceneAnimation } from './animation';
 import {
   applyTextTransform,
   applyToPoint,
@@ -72,7 +73,7 @@ type Inherited = {
   decoration: Decoration;
 };
 
-type Slot = { node: SceneNode | null };
+type Slot = { node: SceneNode | null; owner: Element | null };
 
 type Measured = {
   el: Element;
@@ -94,6 +95,8 @@ type Ctx = {
   color: ColorParser;
   segmenter: Intl.Segmenter | null;
   measureCanvas: CanvasRenderingContext2D | null;
+  /** Nearest `data-animate` ancestor of what is being painted. */
+  owner: Element | null;
 };
 
 export type MeasurePageOptions = {
@@ -117,6 +120,7 @@ export async function measurePage(options: MeasurePageOptions): Promise<SlideSce
     color: options.color,
     segmenter: typeof Intl !== 'undefined' && 'Segmenter' in Intl ? new Intl.Segmenter() : null,
     measureCanvas: document.createElement('canvas').getContext('2d'),
+    owner: null,
   };
 
   const style = document.createElement('style');
@@ -165,10 +169,13 @@ export async function measurePage(options: MeasurePageOptions): Promise<SlideSce
     });
   }
 
-  const nodes = ctx.slots.map((s) => s.node).filter((n): n is SceneNode => n !== null);
+  const kept = ctx.slots.filter((s) => s.node !== null);
+  const nodes = kept.map((s) => s.node as SceneNode);
+  const owners = kept.map((s) => s.owner);
   const first = nodes[0];
   if (
     first &&
+    !owners[0] &&
     coversSlide(first) &&
     first.kind === 'shape' &&
     first.fill &&
@@ -179,8 +186,9 @@ export async function measurePage(options: MeasurePageOptions): Promise<SlideSce
   ) {
     background = first.fill;
     nodes.shift();
+    owners.shift();
   }
-  return { background, nodes, notes: options.notes };
+  return { background, nodes, notes: options.notes, animation: sceneAnimation(frame, owners) };
 }
 
 function coversSlide(node: SceneNode): boolean {
@@ -348,7 +356,7 @@ function paintsBackgroundSeparately(
 }
 
 function pushSlot(ctx: Ctx, node: SceneNode | null): Slot {
-  const slot: Slot = { node };
+  const slot: Slot = { node, owner: ctx.owner };
   ctx.slots.push(slot);
   return slot;
 }
@@ -419,6 +427,20 @@ function vectorCompanion(m: Measured): Uint8Array | null {
 }
 
 function paintBlock(ctx: Ctx, el: Element, inherited: Inherited): void {
+  if (!el.hasAttribute('data-animate')) {
+    paintElement(ctx, el, inherited);
+    return;
+  }
+  const owner = ctx.owner;
+  ctx.owner = el;
+  try {
+    paintElement(ctx, el, inherited);
+  } finally {
+    ctx.owner = owner;
+  }
+}
+
+function paintElement(ctx: Ctx, el: Element, inherited: Inherited): void {
   if (SKIPPED_TAGS.has(el.tagName.toUpperCase())) return;
   const cs = getComputedStyle(el);
   if (isHidden(cs)) return;

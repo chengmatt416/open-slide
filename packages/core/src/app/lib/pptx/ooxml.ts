@@ -1,4 +1,5 @@
 import { strToU8 } from 'fflate';
+import { type AnimationTarget, timingXml } from './animation';
 import { type Radii, type Rgba, toHex } from './css';
 import type {
   Bullet,
@@ -285,8 +286,58 @@ export function slideXml(
   const bg = slide.background
     ? `<p:bg><p:bgPr>${fillXml(slide.background, ctx)}<a:effectLst/></p:bgPr></p:bg>`
     : '';
-  const shapes = slide.nodes.map((node) => nodeXml(node, ctx)).join('');
-  return `${XML_DECL}<p:sld xmlns:a="${NS_A}" xmlns:r="${OD_REL}" xmlns:p="${NS_P}"><p:cSld>${bg}<p:spTree>${EMPTY_GROUP}${shapes}</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>`;
+  const { shapes, targets } = shapeTreeXml(slide, ctx);
+  const timing = slide.animation ? timingXml(slide.animation, targets) : '';
+  return `${XML_DECL}<p:sld xmlns:a="${NS_A}" xmlns:r="${OD_REL}" xmlns:p="${NS_P}"><p:cSld>${bg}<p:spTree>${EMPTY_GROUP}${shapes}</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr>${timing}</p:sld>`;
+}
+
+// An animated element drawn as several nodes becomes one group, so it animates
+// as one object; the group sits where its first node was.
+function shapeTreeXml(
+  slide: SlideScene,
+  ctx: EmitContext,
+): { shapes: string; targets: (AnimationTarget | null)[] } {
+  const animation = slide.animation;
+  const owner = new Map<number, number>();
+  animation?.targets.forEach((nodes, t) => {
+    for (const n of nodes) owner.set(n, t);
+  });
+  const targets: (AnimationTarget | null)[] = animation ? animation.targets.map(() => null) : [];
+  const written = new Set<number>();
+  let shapes = '';
+  slide.nodes.forEach((node, i) => {
+    const t = owner.get(i);
+    if (t === undefined || !animation) {
+      shapes += nodeXml(node, ctx);
+      return;
+    }
+    if (written.has(t)) return;
+    written.add(t);
+    const members = animation.targets[t].map((n) => slide.nodes[n]);
+    if (members.length === 1) {
+      const id = ctx.nextId;
+      const xml = nodeXml(node, ctx);
+      shapes += xml;
+      if (xml) targets[t] = { id, sp: node.kind !== 'picture' };
+      return;
+    }
+    const id = ctx.nextId++;
+    const inner = members.map((member) => nodeXml(member, ctx)).join('');
+    if (!inner) return;
+    shapes += groupXml(id, members, inner);
+    targets[t] = { id, sp: false };
+  });
+  return { shapes, targets };
+}
+
+function groupXml(id: number, members: SceneNode[], inner: string): string {
+  const x = Math.min(...members.map((m) => m.box.x));
+  const y = Math.min(...members.map((m) => m.box.y));
+  const w = Math.max(...members.map((m) => m.box.x + m.box.w)) - x;
+  const h = Math.max(...members.map((m) => m.box.y + m.box.h)) - y;
+  const frame = `<a:off x="${px(x)}" y="${px(y)}"/><a:ext cx="${Math.max(0, px(w))}" cy="${Math.max(0, px(h))}"/>`;
+  const child = `<a:chOff x="${px(x)}" y="${px(y)}"/><a:chExt cx="${Math.max(0, px(w))}" cy="${Math.max(0, px(h))}"/>`;
+  return `<p:grpSp><p:nvGrpSpPr>${nvPr(id, members[0].name)}<p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr><a:xfrm>${frame}${child}</a:xfrm></p:grpSpPr>${inner}</p:grpSp>`;
 }
 
 type EmitContext = {

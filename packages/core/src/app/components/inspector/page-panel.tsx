@@ -7,6 +7,8 @@ import {
   PropertyRow,
   Section,
 } from '@/components/panel/panel-fields';
+import { type AnimationEffect, parseAnimations } from '@/lib/animation/spec';
+import { buildTimeline } from '@/lib/animation/timeline';
 import { isTransparent, opaqueHex } from '@/lib/inspector/color';
 import { findSlideSource, jsxOwnerType } from '@/lib/inspector/fiber';
 import { readCanvas, readFrame } from '@/lib/inspector/visual-dom';
@@ -38,8 +40,9 @@ type PageState = {
 
 export function PagePanel({ page }: { page: PageInfo }) {
   const t = useLocale();
-  const { slideId, bufferOps } = useInspector();
+  const { slideId, bufferOps, setSelected } = useInspector();
   const state = usePageState(page.index, page.component, slideId);
+  const animations = usePageAnimations(page.index);
   const transition = page.transition ? describeTransition(page.transition) : null;
 
   const setBackground = (value: string | null) => {
@@ -128,6 +131,35 @@ export function PagePanel({ page }: { page: PageInfo }) {
           </span>
         </Field>
       </div>
+      {animations.length > 0 && (
+        <Section title={t.inspector.pageAnimations}>
+          <p className="text-[11px] text-muted-foreground">{t.inspector.pageAnimationsHint}</p>
+          <ol data-page-animations className="flex flex-col gap-0.5">
+            {animations.map((row) => (
+              <li key={row.key}>
+                <button
+                  type="button"
+                  className="flex w-full min-w-0 items-center gap-2 rounded-[5px] px-1.5 py-1 text-left text-[12px] hover:bg-foreground/[0.06]"
+                  onClick={() => {
+                    const hit = findSlideSource(row.element, slideId);
+                    if (hit) setSelected(hit);
+                  }}
+                >
+                  <span className="nums w-16 shrink-0 text-[10.5px] text-muted-foreground">
+                    {row.first
+                      ? row.group === null
+                        ? t.inspector.animationOnOpen
+                        : format(t.inspector.animationClick, { n: row.group + 1 })
+                      : ''}
+                  </span>
+                  <span className="shrink-0">{t.inspector.animationEffects[row.effect]}</span>
+                  <span className="min-w-0 truncate text-muted-foreground">{row.label}</span>
+                </button>
+              </li>
+            ))}
+          </ol>
+        </Section>
+      )}
       <p className="mt-auto flex items-start gap-2 border-t border-hairline px-4 py-3 text-[11px] leading-relaxed text-muted-foreground">
         <MousePointer2 aria-hidden className="mt-0.5 size-3 shrink-0" />
         {t.inspector.emptySelectionHint}
@@ -138,6 +170,68 @@ export function PagePanel({ page }: { page: PageInfo }) {
 
 function Caption({ children }: { children: React.ReactNode }) {
   return <p className="pl-20 text-[11px] text-muted-foreground">{children}</p>;
+}
+
+type AnimationRow = {
+  key: string;
+  element: HTMLElement;
+  effect: AnimationEffect;
+  group: number | null;
+  first: boolean;
+  label: string;
+};
+
+function readPageAnimations(index: number): AnimationRow[] {
+  const layer = readCanvas()?.root.querySelector<HTMLElement>(`[data-osd-current-page="${index}"]`);
+  if (!layer) return [];
+  const elements = [...layer.querySelectorAll<HTMLElement>('[data-animate]')];
+  const timeline = buildTimeline(
+    elements.map((target) => ({
+      target,
+      specs: parseAnimations(target.getAttribute('data-animate')),
+    })),
+  );
+  const seen = new Map<HTMLElement, number>();
+  return timeline.entries.map((entry, i) => {
+    const nth = seen.get(entry.target) ?? 0;
+    seen.set(entry.target, nth + 1);
+    return {
+      key: `${entry.target.dataset.slideLoc ?? elements.indexOf(entry.target)}#${nth}`,
+      element: entry.target,
+      effect: entry.spec.effect,
+      group: timeline.auto ? (entry.group === 0 ? null : entry.group - 1) : entry.group,
+      first: i === 0 || timeline.entries[i - 1].group !== entry.group,
+      label:
+        entry.target.textContent?.replace(/\s+/g, ' ').trim().slice(0, 40) ||
+        `<${entry.target.tagName.toLowerCase()}>`,
+    };
+  });
+}
+
+function usePageAnimations(index: number) {
+  const [rows, setRows] = useState<AnimationRow[]>([]);
+  useEffect(() => {
+    const read = () => setRows(readPageAnimations(index));
+    read();
+    const canvas = readCanvas();
+    if (!canvas) return;
+    let raf = 0;
+    const observer = new MutationObserver(() => {
+      cancelAnimationFrame(raf);
+      raf = requestAnimationFrame(read);
+    });
+    observer.observe(canvas.root, {
+      subtree: true,
+      childList: true,
+      attributes: true,
+      attributeFilter: ['data-animate', 'data-osd-current-page'],
+    });
+    return () => {
+      cancelAnimationFrame(raf);
+      observer.disconnect();
+    };
+  }, [index]);
+  return rows;
 }
 
 function usePageState(index: number, component: Page | undefined, slideId: string) {
