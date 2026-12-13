@@ -75,6 +75,12 @@ const ENTRANCES = {
   drop: entrance(600, BACK),
   'blur-in': entrance(700, 'ease-out'),
   'spin-in': entrance(800, SMOOTH),
+  dissolve: entrance(1000, 'ease-in-out'),
+  burn: entrance(1400, 'ease-in-out'),
+  pixelate: entrance(900, 'ease-out'),
+  ripple: entrance(1200, 'ease-out'),
+  glitch: entrance(800, 'linear'),
+  melt: entrance(1100, SMOOTH),
 } satisfies Record<string, EffectInfo>;
 
 export type EntranceEffect = keyof typeof ENTRANCES;
@@ -95,6 +101,12 @@ export const EXIT_OF = {
   'flip-out': 'flip',
   'blur-out': 'blur-in',
   'spin-out': 'spin-in',
+  'dissolve-out': 'dissolve',
+  'burn-out': 'burn',
+  'pixelate-out': 'pixelate',
+  'ripple-out': 'ripple',
+  'glitch-out': 'glitch',
+  'melt-out': 'melt',
 } as const satisfies Record<string, EntranceEffect>;
 
 export type ExitEffect = keyof typeof EXIT_OF;
@@ -109,6 +121,8 @@ const EMPHASES = {
   flash: emphasis(800, 'linear'),
   glow: emphasis(1200),
   highlight: emphasis(800),
+  shimmer: emphasis(1100),
+  wobble: emphasis(900, 'linear'),
 } satisfies Record<string, EffectInfo>;
 
 export type EmphasisEffect = keyof typeof EMPHASES;
@@ -143,6 +157,38 @@ function reverseEasing(easing: string) {
 
 export const isEffect = (name: string): name is AnimationEffect => Object.hasOwn(EFFECTS, name);
 
+/** Effects drawn by a WebGPU shader when `vgpu` is installed, with a CSS stand-in otherwise. */
+export const GPU_EFFECTS = {
+  dissolve: 'dissolve',
+  'dissolve-out': 'dissolve',
+  burn: 'burn',
+  'burn-out': 'burn',
+  pixelate: 'pixelate',
+  'pixelate-out': 'pixelate',
+  ripple: 'ripple',
+  'ripple-out': 'ripple',
+  glitch: 'glitch',
+  'glitch-out': 'glitch',
+  melt: 'melt',
+  'melt-out': 'melt',
+  shimmer: 'shimmer',
+  wobble: 'wobble',
+} as const satisfies Partial<Record<AnimationEffect, string>>;
+
+export type GpuShader = (typeof GPU_EFFECTS)[keyof typeof GPU_EFFECTS];
+
+export const gpuShaderOf = (effect: AnimationEffect): GpuShader | undefined =>
+  (GPU_EFFECTS as Partial<Record<AnimationEffect, GpuShader>>)[effect];
+
+const DEFAULT_COLORS: Partial<Record<AnimationEffect, string>> = {
+  glow: '#ffd54a',
+  dissolve: '#7fd8ff',
+  'dissolve-out': '#7fd8ff',
+  burn: '#ff6a1a',
+  'burn-out': '#ff6a1a',
+  shimmer: '#ffffff',
+};
+
 export type AnimationSpec = {
   effect: AnimationEffect;
   kind: AnimationKind;
@@ -176,7 +222,7 @@ export type AnimateOptions = {
   y?: number;
   /** `grow` target scale. */
   scale?: number;
-  /** `glow` color. */
+  /** Color of the `glow`, `shimmer` light, `dissolve` edge or `burn` embers. */
   color?: string;
 };
 
@@ -217,7 +263,7 @@ export function defaultSpec(effect: AnimationEffect): AnimationSpec {
     x: 0,
     y: 0,
     scale: effect === 'grow' ? 1.25 : 1,
-    color: effect === 'glow' ? '#ffd54a' : undefined,
+    color: DEFAULT_COLORS[effect],
   };
 }
 

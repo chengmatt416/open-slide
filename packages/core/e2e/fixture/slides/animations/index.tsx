@@ -57,4 +57,16 @@ const Three: Page = () => (
   </div>
 );
 
-export default [One, Two, Three] satisfies Page[];
+const Four: Page = () => (
+  <div style={fill}>
+    <h1 style={{ fontSize: 96, margin: 0 }}>Animations page four</h1>
+    <p style={card} data-animate="burn">
+      Burning line
+    </p>
+    <p style={card} data-animate="glitch-out">
+      Glitching line
+    </p>
+  </div>
+);
+
+export default [One, Two, Three, Four] satisfies Page[];

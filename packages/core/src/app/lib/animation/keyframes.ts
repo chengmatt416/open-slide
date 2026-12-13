@@ -84,8 +84,45 @@ function entranceFrames(
       return [{ opacity: 0, filter: 'blur(24px)', offset: 0 }];
     case 'spin-in':
       return [{ opacity: 0, rotate: '-360deg', scale: `${base.scale * 0.2}`, offset: 0 }];
+    // CSS stand-ins for the shader effects, used without WebGPU.
+    case 'dissolve':
+      return [{ opacity: 0, filter: 'blur(10px) saturate(0.4)', offset: 0 }];
+    case 'burn':
+      return [
+        { opacity: 0, filter: FIRE, offset: 0 },
+        { opacity: 1, filter: FIRE, offset: 0.55 },
+      ];
+    case 'pixelate':
+      return [{ opacity: 0, filter: 'blur(16px) contrast(2)', offset: 0, easing: 'steps(6)' }];
+    case 'ripple':
+      return [{ opacity: 0, scale: `${base.scale * 0.6}`, filter: 'blur(8px)', offset: 0 }];
+    case 'glitch':
+      return [
+        { opacity: 0, offset: 0 },
+        {
+          opacity: 1,
+          translate: at(-14, 0),
+          filter: 'hue-rotate(90deg) saturate(3)',
+          offset: 0.15,
+        },
+        { opacity: 0.4, translate: at(10, 0), offset: 0.3 },
+        {
+          opacity: 1,
+          translate: at(-6, 0),
+          filter: 'hue-rotate(-70deg) saturate(2)',
+          offset: 0.45,
+        },
+        { translate: at(4, 0), offset: 0.6 },
+      ];
+    case 'melt':
+      return [
+        { clipPath: 'inset(0 0 100% 0)', translate: at(0, -60) },
+        { clipPath: 'inset(0 0 0 0)', translate: at(0, 0) },
+      ];
   }
 }
+
+const FIRE = 'sepia(1) saturate(4) hue-rotate(-20deg) brightness(1.6)';
 
 function reverse(frames: Keyframe[]): Keyframe[] {
   if (frames.length === 1) return [{ ...frames[0], offset: 1 }];
@@ -122,7 +159,7 @@ function emphasisFrames(spec: AnimationSpec, base: TargetState): Keyframe[] {
     case 'flash':
       return [1, 0.15, 1, 0.15, 1].map((opacity) => ({ opacity }));
     case 'glow': {
-      const color = spec.color ?? '#ffd54a';
+      const color = spec.color ?? 'currentColor';
       return [
         { filter: `drop-shadow(0 0 0 ${color})` },
         { filter: `drop-shadow(0 0 28px ${color})` },
@@ -135,6 +172,21 @@ function emphasisFrames(spec: AnimationSpec, base: TargetState): Keyframe[] {
         { filter: 'brightness(1.5) saturate(1.4)' },
         { filter: 'brightness(1) saturate(1)' },
       ];
+    case 'shimmer':
+      return [
+        { filter: 'brightness(1)' },
+        { filter: 'brightness(1.45) saturate(1.2)' },
+        { filter: 'brightness(1)' },
+      ];
+    case 'wobble':
+      return [
+        [1, 1],
+        [1.06, 0.94],
+        [0.95, 1.05],
+        [1.03, 0.97],
+        [0.99, 1.01],
+        [1, 1],
+      ].map(([x, y]) => ({ scale: `${s * x} ${s * y}` }));
     default:
       return [];
   }

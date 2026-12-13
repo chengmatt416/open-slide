@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { animate, parseAnimations, serializeAnimations, specToStep } from './spec';
+import { animate, gpuShaderOf, parseAnimations, serializeAnimations, specToStep } from './spec';
 
 describe('parseAnimations', () => {
   it('reads effects with options and skips what it does not know', () => {
@@ -58,5 +58,20 @@ describe('parseAnimations', () => {
     expect(serializeAnimations(steps)).toBe(
       'fly-out to=left trigger=after duration=900 easing=back; wipe; grow',
     );
+  });
+
+  it('reads shader effects with their kinds, shaders and colours', () => {
+    const [burn, out, shimmer] = parseAnimations(
+      'burn color=#ff0000; dissolve-out; shimmer repeat=2',
+    );
+    expect(burn).toMatchObject({ effect: 'burn', kind: 'entrance', color: '#ff0000' });
+    expect(out).toMatchObject({ effect: 'dissolve-out', kind: 'exit', color: '#7fd8ff' });
+    expect(shimmer).toMatchObject({ kind: 'emphasis', repeat: 2, color: '#ffffff' });
+    expect([burn, out, shimmer].map((spec) => gpuShaderOf(spec.effect))).toEqual([
+      'burn',
+      'dissolve',
+      'shimmer',
+    ]);
+    expect(gpuShaderOf('fade')).toBeUndefined();
   });
 });

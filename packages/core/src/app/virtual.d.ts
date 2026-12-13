@@ -51,3 +51,9 @@ declare module 'virtual:open-slide/themes' {
     design?: DesignSystem;
   }>;
 }
+
+declare module 'virtual:open-slide/gpu' {
+  import type { GpuRuntime } from './lib/animation/gpu';
+
+  export const gpuRuntime: GpuRuntime | null;
+}

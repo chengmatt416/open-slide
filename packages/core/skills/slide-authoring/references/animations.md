@@ -24,6 +24,16 @@ import { animate } from '@open-slide/core';
 
 An element whose first animation is an entrance starts hidden. An exit leaves it hidden. `grow` and `move` keep their new scale and position.
 
+## Shader effects
+
+| Kind | Effects |
+| --- | --- |
+| Entrance | `dissolve`, `burn`, `pixelate`, `ripple`, `glitch`, `melt` |
+| Emphasis | `shimmer`, `wobble` |
+| Exit | `dissolve-out`, `burn-out`, `pixelate-out`, `ripple-out`, `glitch-out`, `melt-out` |
+
+These are drawn by WebGPU shaders through [vgpu](https://github.com/vercel-labs/vgpu) when the project installs it (`npm install vgpu`, then restart `open-slide dev`). Without vgpu, or in a browser without WebGPU, each plays a CSS approximation instead, so a deck never depends on either. While a shader effect runs, a canvas copy of the element plays in its place.
+
 ## Options
 
 | Option | Values | Default |
@@ -35,7 +45,7 @@ An element whose first animation is an entrance starts hidden. An exit leaves it
 | `order` | integer; ordered animations play first, the rest follow in document order | document order |
 | `repeat` | emphasis play count, 1–20 | `1` |
 | `scale` | `grow` target scale | `1.25` |
-| `color` | `glow` color (`#hex` or a named color) | `#ffd54a` |
+| `color` | `glow` color, `shimmer` light, `dissolve` edge or `burn` embers (`#hex` or a named color) | per effect |
 
 ## Rules
 

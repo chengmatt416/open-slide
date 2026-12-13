@@ -287,7 +287,7 @@ Read `references/steps.md` before authoring a stepped page — it covers composi
 
 ## Element animations (`data-animate`)
 
-For PowerPoint-style effects on individual elements (fly in, wipe, pulse, fade out, move), set `data-animate` on any element, e.g. `data-animate="fly-in from=left; pulse trigger=after"`, or spread `animate({ effect: 'fly-in', from: 'left' })`. Each `click` animation is one `→`, played after any `<Steps>` on the page. Read `references/animations.md` for the effect list, options and ordering rules.
+For PowerPoint-style effects on individual elements (fly in, wipe, pulse, fade out, move, and shader effects such as dissolve and burn), set `data-animate` on any element, e.g. `data-animate="fly-in from=left; pulse trigger=after"`, or spread `animate({ effect: 'fly-in', from: 'left' })`. Each `click` animation is one `→`, played after any `<Steps>` on the page. Read `references/animations.md` for the effect list, options and ordering rules.
 
 ## Page transitions
 

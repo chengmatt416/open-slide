@@ -1,5 +1,6 @@
+import { type GpuTarget, playOnGpu, prepareGpu } from './gpu';
 import { motionFor, type Offscreen } from './keyframes';
-import type { AnimationSpec } from './spec';
+import { type AnimationSpec, gpuShaderOf } from './spec';
 import { applyEntry, buildTimeline, stateAt, type TargetState, type Timeline } from './timeline';
 
 const OFFSCREEN_MARGIN = 40;
@@ -50,19 +51,32 @@ export function playGroup(
     const after = { ...state };
     if (entry.spec.kind !== 'exit' || typeof el.animate !== 'function') paint(el, after);
     if (typeof el.animate !== 'function') continue;
-    const { keyframes, options } = motionFor(entry.spec, base, offscreen(root, el), entry.start);
-    const animation = el.animate(keyframes, options);
+    const shader = playOnGpu(el, entry.spec, entry.start);
+    let animation: Animation;
+    if (shader) {
+      el.style.visibility = 'hidden';
+      animation = shader;
+    } else {
+      const { keyframes, options } = motionFor(entry.spec, base, offscreen(root, el), entry.start);
+      animation = el.animate(keyframes, options);
+    }
     running.add(animation);
     animation.finished
       .then(() => {
         if (!running.delete(animation)) return;
-        if (entry.spec.kind === 'exit') {
-          paint(el, after);
-          animation.cancel();
-        }
+        if (shader || entry.spec.kind === 'exit') paint(el, after);
+        if (!shader && entry.spec.kind === 'exit') animation.cancel();
       })
       .catch(() => {});
   }
+}
+
+/** Elements of `timeline` that play a shader effect, to prepare ahead of time. */
+export function gpuTargets(timeline: Timeline<HTMLElement>): GpuTarget[] {
+  return timeline.entries.flatMap((e) => {
+    const shader = gpuShaderOf(e.spec.effect);
+    return shader ? [{ el: e.target, shader }] : [];
+  });
 }
 
 const PREVIEW_HOLD_MS = 400;
@@ -82,9 +96,9 @@ export function previewAnimations(
     { target: el, specs: specs.map((spec) => ({ ...spec, trigger: 'after' as const })) },
   ]);
   const running = new Set<Animation>();
-  playGroup(root, timeline, 0, running);
   const end = Math.max(0, ...timeline.entries.map((entry) => entry.end));
   let stopped = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
   const stop = () => {
     if (stopped) return;
     stopped = true;
@@ -94,6 +108,10 @@ export function previewAnimations(
     [el.style.visibility, el.style.translate, el.style.scale] = saved;
     onDone?.();
   };
-  const timer = setTimeout(stop, end + PREVIEW_HOLD_MS);
+  void prepareGpu(gpuTargets(timeline)).then(() => {
+    if (stopped) return;
+    playGroup(root, timeline, 0, running);
+    timer = setTimeout(stop, end + PREVIEW_HOLD_MS);
+  });
   return stop;
 }

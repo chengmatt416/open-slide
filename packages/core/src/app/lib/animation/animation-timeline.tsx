@@ -1,7 +1,8 @@
 import { useLayoutEffect, useRef } from 'react';
 import type { StepController, StepHostContextValue } from '../step-context';
 import { usePrefersReducedMotion } from '../use-prefers-reduced-motion';
-import { paint, playGroup, unpaint } from './play';
+import { prepareGpu } from './gpu';
+import { gpuTargets, paint, playGroup, unpaint } from './play';
 import { parseAnimations } from './spec';
 import { buildTimeline, clickCount, settledGroups, stateAt, type Timeline } from './timeline';
 
@@ -34,6 +35,7 @@ class PageAnimator {
       elements.map((target, i) => ({ target, specs: parseAnimations(sources[i]) })),
     );
     for (const el of elements) if (!this.timeline.targets.includes(el)) unpaint(el);
+    if (!this.reduceMotion) void prepareGpu(gpuTargets(this.timeline));
     return true;
   }
 

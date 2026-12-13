@@ -56,4 +56,19 @@ test.describe('data-animate', () => {
     await page.keyboard.press('ArrowRight');
     await expect(stage.getByText('Animated line')).toBeVisible();
   });
+
+  test('plays shader effects with CSS when the project has no vgpu', async ({ page }) => {
+    await openSlide(page, 'animations', '?p=3');
+    await enterPlayMode(page);
+    const stage = page.locator('[data-osd-current-page]');
+    await page.keyboard.press('ArrowRight');
+    await expect(stage.getByText('Animations page four')).toBeVisible();
+    await expect(stage.getByText('Burning line')).toBeHidden();
+
+    await page.keyboard.press('ArrowRight');
+    await expect(stage.getByText('Burning line')).toBeVisible();
+    await page.keyboard.press('ArrowRight');
+    await expect(stage.getByText('Glitching line')).toBeHidden();
+    await expect(page.locator('[data-osd-gpu-layer]')).toHaveCount(0);
+  });
 });
