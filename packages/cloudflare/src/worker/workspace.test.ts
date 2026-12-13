@@ -592,6 +592,40 @@ export default [Cover] satisfies Page[];
   });
 });
 
+describe('live sessions', () => {
+  it('starts a room for a deck, only for signed-in editors', async () => {
+    const started: [string, Json][] = [];
+    const { app } = testWorkspace({
+      live: async (id, data) => {
+        started.push([id, data as Json]);
+      },
+    });
+    const ada = await owner(app);
+    app.files.put('slides/q3/index.tsx', new TextEncoder().encode('export default [];'), 'test');
+    const res = await ada.json('POST', '/__live', {
+      slideId: 'q3',
+      title: 'Q3',
+      mode: 'both',
+      pageCount: 4,
+    });
+    expect(res.status).toBe(200);
+    expect(res.body.id).toMatch(/^[0-9a-f-]{36}$/);
+    expect(started[0][0]).toBe(res.body.id);
+    expect(started[0][1]).toMatchObject({ title: 'Q3', mode: 'both', host: res.body.key });
+    expect((await ada.json('POST', '/__live', { slideId: 'nope', mode: 'qa' })).status).toBe(404);
+    expect((await browser(app).json('POST', '/__live', { slideId: 'q3', mode: 'qa' })).status).toBe(
+      401,
+    );
+
+    const { app: off } = testWorkspace();
+    const b = await owner(off);
+    off.files.put('slides/q3/index.tsx', new TextEncoder().encode('export default [];'), 'test');
+    const disabled = await b.json('POST', '/__live', { slideId: 'q3', mode: 'qa' });
+    expect(disabled.status).toBe(501);
+    expect(disabled.body.error).toContain('LIVE');
+  });
+});
+
 describe('workspace files', () => {
   it('seeds a new workspace from the build once', async () => {
     const seed: Record<string, string> = {

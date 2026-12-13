@@ -8,6 +8,9 @@ import path from 'node:path';
 const ROOTS = ['slides', 'themes', 'assets'];
 const SEED_DIR = '__open-slide-seed';
 const COMPATIBILITY_DATE = '2026-10-01';
+const LIVE_UPGRADE = `To turn on live sessions, add to wrangler.jsonc:
+  "durable_objects": { "bindings": [..., { "name": "LIVE", "class_name": "LiveSession" }] },
+  "migrations": [..., { "tag": "v2", "new_sqlite_classes": ["LiveSession"] }]`;
 
 const HELP = `open-slide-cloudflare — host an open-slide workspace on Cloudflare Workers
 
@@ -105,6 +108,7 @@ async function init(cwd: string): Promise<void> {
   const wrangler = path.join(cwd, 'wrangler.jsonc');
   if (existsSync(wrangler)) {
     console.log('wrangler.jsonc already exists; leaving it as it is.');
+    if (!(await fs.readFile(wrangler, 'utf8')).includes('LiveSession')) console.log(LIVE_UPGRADE);
   } else {
     const config = {
       $schema: 'node_modules/wrangler/config-schema.json',
@@ -118,8 +122,16 @@ async function init(cwd: string): Promise<void> {
         run_worker_first: true,
         not_found_handling: 'single-page-application',
       },
-      durable_objects: { bindings: [{ name: 'WORKSPACE', class_name: 'Workspace' }] },
-      migrations: [{ tag: 'v1', new_sqlite_classes: ['Workspace'] }],
+      durable_objects: {
+        bindings: [
+          { name: 'WORKSPACE', class_name: 'Workspace' },
+          { name: 'LIVE', class_name: 'LiveSession' },
+        ],
+      },
+      migrations: [
+        { tag: 'v1', new_sqlite_classes: ['Workspace'] },
+        { tag: 'v2', new_sqlite_classes: ['LiveSession'] },
+      ],
       vars: { OPEN_SLIDE_NAME: pkg.name ?? name },
     };
     await fs.writeFile(wrangler, `${JSON.stringify(config, null, 2)}\n`);

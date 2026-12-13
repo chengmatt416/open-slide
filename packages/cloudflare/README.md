@@ -2,7 +2,7 @@
 
 Host an open-slide workspace on Cloudflare Workers. Your team edits decks in the browser, signs in with passkeys, passwords or a phone, and connects chat apps such as Claude over MCP to write and change slides.
 
-One Worker serves the editor. One Durable Object holds the workspace's files, history and accounts in SQLite. Nothing else is needed: no database, bucket or KV namespace.
+One Worker serves the editor. One Durable Object holds the workspace's files, history and accounts in SQLite, and each live session runs in its own. Nothing else is needed: no database, bucket or KV namespace.
 
 ## Set up
 
@@ -58,6 +58,12 @@ The `screenshot` tool uses [Browser Rendering](https://developers.cloudflare.com
 npx wrangler secret put CLOUDFLARE_ACCOUNT_ID
 npx wrangler secret put CLOUDFLARE_API_TOKEN
 ```
+
+## Live sessions
+
+Start a session from the presenter view. Everyone with the audience link or QR code can follow the slides, ask and upvote questions, and speakers can drive the deck from their phones. The audience doesn't need an account; the link is the invitation, and it stops working when you end the session or after 12 hours.
+
+Projects set up before live sessions existed need the `LIVE` binding; `init` prints what to add.
 
 ## Moving files
 

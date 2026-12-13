@@ -1,11 +1,17 @@
-import { createHostedApi, nextCurrentView, storeFs } from '@open-slide/core/hosting';
+import {
+  createHostedApi,
+  newRoom,
+  nextCurrentView,
+  type RoomData,
+  storeFs,
+} from '@open-slide/core/hosting';
 import { Auth, type Caller, cookieName, json } from './auth/routes.ts';
 import { AuthStore, type User } from './auth/store.ts';
 import { type AppEvent, eventsForChanges } from './changes.ts';
 import { DeckCompiler } from './compile.ts';
 import { type Db, int, text } from './db.ts';
 import { type FileChange, MAX_FILE_BYTES, ROOT, SqlFileStore } from './files.ts';
-import { FILE_CSP, fileUrl, hostedRoute } from './hosted.ts';
+import { deckEntry, FILE_CSP, fileUrl, hostedRoute } from './hosted.ts';
 import { handleMcp, mcpPreflight } from './mcp/server.ts';
 import type { CurrentViewReport, ToolContext } from './mcp/tools.ts';
 import { OAuth } from './oauth.ts';
@@ -17,7 +23,12 @@ export type WorkspaceConfig = {
   browser?: BrowserRendering;
   assets?: { fetch(request: Request): Promise<Response> };
   fetch?: typeof fetch;
+  /** Starts a live session's room; without it, live sessions are off. */
+  live?: (id: string, data: RoomData) => Promise<void>;
 };
+
+export const LIVE_SETUP =
+  'Live sessions need the LIVE Durable Object binding. Run `npx open-slide-cloudflare init` again or see the README.';
 
 export interface SocketHub {
   accept(request: Request, tags: string[]): Response;
@@ -34,6 +45,8 @@ const API_PREFIXES = [
   '/__edit',
   '/__comments',
   '/__slides',
+  '/__import',
+  '/__speakers',
   '/__assets',
   '/__folders',
   '/__notes',
@@ -101,6 +114,7 @@ export class WorkspaceApp {
     }
 
     if (url.pathname === '/__events') return this.events(request, url, caller);
+    if (url.pathname === '/__live') return this.startLive(request, url);
     const hosted = hostedRoute(this.files, this.compiler, request, url);
     if (hosted) return hosted;
     if (API_PREFIXES.some((p) => url.pathname === p || url.pathname.startsWith(`${p}/`))) {
@@ -241,6 +255,38 @@ export class WorkspaceApp {
         );
       },
     };
+  }
+
+  private async startLive(request: Request, url: URL): Promise<Response> {
+    if (request.method !== 'POST') return json(405, { error: 'method not allowed' });
+    if (request.headers.get('origin') !== url.origin) {
+      return json(403, { error: 'Cross-site request refused.' });
+    }
+    if (!this.config.live) return json(501, { error: LIVE_SETUP });
+    let body: {
+      slideId?: unknown;
+      title?: unknown;
+      mode?: unknown;
+      pageCount?: unknown;
+      plan?: unknown;
+    };
+    try {
+      body = await request.json();
+    } catch {
+      return json(400, { error: 'invalid session' });
+    }
+    if (typeof body.slideId !== 'string' || !deckEntry(this.files, body.slideId)) {
+      return json(404, { error: 'slide not found' });
+    }
+    const pageCount =
+      Number.isInteger(body.pageCount) && (body.pageCount as number) > 0
+        ? Math.min(10000, body.pageCount as number)
+        : 0;
+    const data = newRoom(body.title, body.mode, body.plan, pageCount);
+    if (!data) return json(400, { error: 'invalid session' });
+    const id = crypto.randomUUID();
+    await this.config.live(id, data);
+    return json(200, { id, key: data.host });
   }
 
   private async sync(request: Request, url: URL): Promise<Response> {
