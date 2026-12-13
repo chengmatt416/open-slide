@@ -77,6 +77,10 @@ export type Locale = {
     noSlidesYet: string;
     createSlideHintPrefix: string;
     createSlideHintSuffix: string;
+    importDeck: string;
+    importDeckHint: string;
+    importingDeck: string;
+    importDeckFailed: string;
     folderEmptyTitle: string;
     folderEmptyHint: string;
     slideActions: string;

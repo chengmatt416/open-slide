@@ -137,6 +137,9 @@ export async function createViteConfig(opts: CreateViteConfigOptions): Promise<I
         'tailwind-merge',
         'class-variance-authority',
         'emoji-picker-react',
+        // Only reached through a lazy import on PDF import; discovering it then
+        // would reload the page and drop the import in progress.
+        'pdfjs-dist',
       ],
       // The app source ships inside node_modules/@open-slide/core/src/app, so
       // Vite's dep scanner traverses it as if it were a third-party dep and

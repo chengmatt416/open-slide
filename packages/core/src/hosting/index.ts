@@ -10,6 +10,7 @@ import type { ApiContext, ApiEvents } from '../vite/routes/context.ts';
 import { editRoutes } from '../vite/routes/edit.ts';
 import { folderRoutes } from '../vite/routes/folders.ts';
 import { gfontsRoutes } from '../vite/routes/gfonts.ts';
+import { importRoutes } from '../vite/routes/import.ts';
 import { slideRoutes } from '../vite/routes/slides.ts';
 import { svglRoutes } from '../vite/routes/svgl.ts';
 import { runConnect } from './connect.ts';
@@ -65,6 +66,7 @@ export function createHostedApi(
     ['/__edit', editRoutes(ctx)],
     ['/__comments', commentRoutes(ctx)],
     ['/__slides', slideRoutes(ctx)],
+    ['/__import', importRoutes(ctx)],
     ['/__assets', assetRoutes(ctx)],
     ['/__folders', folderRoutes(ctx)],
     ['/__notes', notesRoutes({ slidesRoot, fs: opts.fs })],

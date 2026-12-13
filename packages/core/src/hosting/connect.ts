@@ -45,6 +45,9 @@ export async function runConnect(
       return req;
     },
     destroy() {},
+    async *[Symbol.asyncIterator]() {
+      if (body && body.length > 0) yield body;
+    },
   };
 
   return await new Promise<Response | null>((resolve, reject) => {

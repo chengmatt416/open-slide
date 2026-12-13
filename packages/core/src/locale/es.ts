@@ -74,6 +74,10 @@ export const es: Locale = {
     noSlidesYet: 'Aún no hay presentaciones',
     createSlideHintPrefix: 'Ejecuta ',
     createSlideHintSuffix: ' en tu agente para crear una.',
+    importDeck: 'Importar',
+    importDeckHint: 'Importa una carpeta de presentación en ZIP, un archivo de PowerPoint o un PDF',
+    importingDeck: 'Importando…',
+    importDeckFailed: 'No se pudo importar la presentación',
     folderEmptyTitle: '{name} está vacía',
     folderEmptyHint:
       'Arrastra una presentación desde Borradores a esta carpeta en la barra lateral.',

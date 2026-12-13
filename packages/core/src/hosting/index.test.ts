@@ -1,3 +1,4 @@
+import { strToU8, zipSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
 import { createHostedApi, memoryFileStore, storeFs } from './index.ts';
 
@@ -43,7 +44,7 @@ async function setup() {
     if (!res) throw new Error(`unhandled ${method} ${path}`);
     return { status: res.status, body: (await res.json()) as Record<string, unknown> };
   };
-  return { fs, events, call, json };
+  return { fs, events, call, json, api };
 }
 
 describe('createHostedApi', () => {
@@ -102,6 +103,24 @@ describe('createHostedApi', () => {
     expect(JSON.parse(await fs.readFile('/project/slides/.folders.json', 'utf8'))).toMatchObject({
       assignments: { intro: folderId },
     });
+  });
+
+  it('imports a zipped deck into its own folder', async () => {
+    const { fs, events, api } = await setup();
+    const archive = zipSync({
+      'Team update/index.tsx': strToU8(DECK),
+      'Team update/assets/logo.svg': strToU8('<svg/>'),
+    });
+    const res = await api(
+      new Request('https://deck.example/__import?name=Team%20update.zip', {
+        method: 'POST',
+        headers: { 'content-type': 'application/zip', origin: 'https://deck.example' },
+        body: archive,
+      }),
+    );
+    expect(await res?.json()).toEqual({ ok: true, slideId: 'team-update' });
+    expect(await fs.readFile('/project/slides/team-update/assets/logo.svg', 'utf8')).toBe('<svg/>');
+    expect(events).toContain('slides-changed');
   });
 
   it('uploads, lists and serves assets', async () => {
