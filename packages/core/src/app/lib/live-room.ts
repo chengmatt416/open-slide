@@ -14,6 +14,8 @@ export type LivePosition = {
   blackout: 'black' | 'white' | null;
 };
 
+export type LaserPoint = { x: number; y: number };
+
 export type Navigation =
   | { type: 'prev' | 'next' }
   | { type: 'goto'; index: number }
@@ -61,12 +63,14 @@ export type RoomAction =
   | { type: 'remove'; key: string }
   | { type: 'navigate'; command: Navigation; revision: number }
   | { type: 'note'; page: number; text: string }
+  | { type: 'laser'; point: LaserPoint | null }
   | { type: 'end' };
 
 export type RoomMessage =
   | LiveView
   | { type: 'command'; command: Navigation }
   | { type: 'note'; page: number; text: string }
+  | { type: 'laser'; point: LaserPoint | null }
   | { type: 'error'; error: 'denied' | 'limit' | 'busy' };
 
 export type Peer = {
@@ -75,7 +79,13 @@ export type Peer = {
 };
 
 type Role = 'host' | 'presenter' | 'audience';
-type Identity = { client: string; role: Role; key?: string; lastAsk?: number };
+type Identity = {
+  client: string;
+  role: Role;
+  key?: string;
+  lastAsk?: number;
+  lastLaser?: number;
+};
 
 export const LIVE_TTL = 12 * 60 * 60 * 1000;
 export const QUESTION_MAX = 500;
@@ -89,6 +99,7 @@ const ASK_INTERVAL_MS = 2000;
 export const FRAME_MAX_BYTES = 1500000;
 // Two remotes tapping at once would otherwise both apply to the page they saw.
 const NAVIGATION_LOCK_MS = 800;
+const LASER_INTERVAL_MS = 40;
 
 // Close codes the client acts on: ENDED stops reconnecting, REJECTED means the
 // link or message was not valid for this room.
@@ -110,6 +121,19 @@ function isPosition(p: LivePosition | undefined): p is LivePosition {
     integer(p.stepCount, 10001) &&
     integer(p.stepIndex, p.stepCount + 1) &&
     (p.blackout === null || p.blackout === 'white' || p.blackout === 'black')
+  );
+}
+
+function isLaserPoint(point: LaserPoint | null | undefined) {
+  if (point === null) return true;
+  return (
+    !!point &&
+    typeof point.x === 'number' &&
+    typeof point.y === 'number' &&
+    point.x >= 0 &&
+    point.x <= 1 &&
+    point.y >= 0 &&
+    point.y <= 1
   );
 }
 
@@ -379,6 +403,17 @@ export class LiveRoom {
         if (Date.now() < this.lockedUntil) return send(peer, { type: 'error', error: 'busy' });
         this.lockedUntil = Date.now() + NAVIGATION_LOCK_MS;
         return send(projection, { type: 'command', command: action.command });
+      }
+      case 'laser': {
+        if (user.role !== 'presenter' || !this.hostPeer || !data.position) return;
+        if (!isLaserPoint(action.point)) return;
+        const now = Date.now();
+        if (action.point && now - (user.lastLaser ?? 0) < LASER_INTERVAL_MS) return;
+        user.lastLaser = now;
+        for (const [other, identity] of this.peers)
+          if (other !== peer && this.seesSlides(identity))
+            send(other, { type: 'laser', point: action.point });
+        return;
       }
       case 'note': {
         const key = user.key;

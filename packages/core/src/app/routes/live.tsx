@@ -1,6 +1,7 @@
 import {
   ArrowLeft,
   ArrowRight,
+  Crosshair,
   Maximize,
   Radio,
   ShieldCheck,
@@ -8,13 +9,20 @@ import {
   Sun,
   Users,
 } from 'lucide-react';
-import { useRef } from 'react';
+import { type PointerEvent, useMemo, useRef, useState } from 'react';
 import { useLocation, useParams } from 'react-router-dom';
 import { FrameCanvas } from '@/components/live/frame-canvas';
 import { PersonalNotes, Questions } from '@/components/live/questions';
 import { type LiveConnection, useLive } from '@/components/live/use-live';
+import { createLaserBus, RemoteLaser } from '@/components/present/remote-laser';
 import { Button } from '@/components/ui/button';
-import { type Navigation, pageIndexes, showsQuestions, showsSlides } from '@/lib/live-room';
+import {
+  type LaserPoint,
+  type Navigation,
+  pageIndexes,
+  showsQuestions,
+  showsSlides,
+} from '@/lib/live-room';
 import { useDocumentTitle } from '@/lib/use-document-title';
 import { format, useLocale } from '@/lib/use-locale';
 import { cn } from '@/lib/utils';
@@ -25,12 +33,78 @@ export function Live() {
   return <LivePage key={roomId + key} id={roomId} access={key} />;
 }
 
+const LASER_INTERVAL_MS = 45;
+
+function useLaserPad(live: LiveConnection, armed: boolean) {
+  const local = useMemo(createLaserBus, []);
+  const last = useRef(0);
+  const down = useRef(false);
+  const pending = useRef<LaserPoint | null>(null);
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const { send } = live;
+  const emit = (point: LaserPoint | null) => {
+    last.current = performance.now();
+    local.emit(point);
+    send({ type: 'laser', point });
+  };
+  const settle = () => {
+    clearTimeout(timer.current);
+    timer.current = undefined;
+    pending.current = null;
+  };
+  const move = (e: PointerEvent<HTMLElement>) => {
+    const box = e.currentTarget.getBoundingClientRect();
+    const clamp = (value: number) => Math.round(Math.min(1, Math.max(0, value)) * 1000) / 1000;
+    const point = {
+      x: clamp((e.clientX - box.left) / box.width),
+      y: clamp((e.clientY - box.top) / box.height),
+    };
+    const wait = LASER_INTERVAL_MS - (performance.now() - last.current);
+    if (wait <= 0) {
+      settle();
+      emit(point);
+      return;
+    }
+    pending.current = point;
+    timer.current ??= setTimeout(() => {
+      const latest = pending.current;
+      settle();
+      if (latest) emit(latest);
+    }, wait);
+  };
+  const end = () => {
+    if (!down.current) return;
+    down.current = false;
+    settle();
+    emit(null);
+  };
+  const handlers = armed
+    ? {
+        onPointerDown(e: PointerEvent<HTMLElement>) {
+          down.current = true;
+          e.currentTarget.setPointerCapture(e.pointerId);
+          last.current = 0;
+          move(e);
+        },
+        onPointerMove(e: PointerEvent<HTMLElement>) {
+          if (down.current) move(e);
+        },
+        onPointerUp: end,
+        onPointerCancel: end,
+      }
+    : {};
+  return { local, handlers };
+}
+
 function LivePage({ id, access }: { id: string; access?: string }) {
   const live = useLive(id, access);
   const { view } = live;
   const t = useLocale().live;
   useDocumentTitle(view?.title);
   const screen = useRef<HTMLDivElement>(null);
+  const [laserOn, setLaserOn] = useState(false);
+  const armed = laserOn && !!access && !!view?.canControl;
+  const pad = useLaserPad(live, armed);
   if (!view)
     return (
       <main
@@ -94,10 +168,17 @@ function LivePage({ id, access }: { id: string; access?: string }) {
               'relative overflow-hidden bg-black text-white [container-type:size]',
               onlySlides ? 'h-full' : 'mb-5 aspect-video rounded-xl lg:sticky lg:top-5',
               access && 'lg:static',
+              armed && 'ring-2 ring-red-500/70',
             )}
           >
             <div className="absolute inset-0 grid place-items-center">
-              <div className="relative aspect-video w-[min(100cqw,calc(100cqh*16/9))] overflow-hidden">
+              <div
+                {...pad.handlers}
+                className={cn(
+                  'relative aspect-video w-[min(100cqw,calc(100cqh*16/9))] overflow-hidden',
+                  armed && 'cursor-crosshair touch-none',
+                )}
+              >
                 {position?.blackout ? (
                   <div
                     className={cn(
@@ -112,11 +193,18 @@ function LivePage({ id, access }: { id: string; access?: string }) {
                     {view.connected ? t.waiting : t.paused}
                   </p>
                 )}
+                <RemoteLaser bus={live.laser} />
+                {access && <RemoteLaser bus={pad.local} />}
               </div>
             </div>
             {!view.connected && live.hasFrame && (
               <p className="absolute inset-x-0 top-0 bg-amber-500/90 px-3 py-1.5 text-center text-xs font-medium text-black">
                 {t.paused}
+              </p>
+            )}
+            {armed && (
+              <p className="pointer-events-none absolute bottom-2 left-2 rounded-full bg-red-500/90 px-3 py-1 text-xs font-medium text-white">
+                {t.laserHint}
               </p>
             )}
             {!access && document.fullscreenEnabled && (
@@ -135,7 +223,7 @@ function LivePage({ id, access }: { id: string; access?: string }) {
             )}
           </div>
         )}
-        {access && <Remote live={live} />}
+        {access && <Remote live={live} laserOn={laserOn} onLaser={() => setLaserOn((on) => !on)} />}
         {!access && !slides && !qa && (
           <p className="py-12 text-center text-sm text-muted-foreground">{t.paused}</p>
         )}
@@ -145,7 +233,15 @@ function LivePage({ id, access }: { id: string; access?: string }) {
   );
 }
 
-function Remote({ live }: { live: LiveConnection }) {
+function Remote({
+  live,
+  laserOn,
+  onLaser,
+}: {
+  live: LiveConnection;
+  laserOn: boolean;
+  onLaser: () => void;
+}) {
   const { view, send } = live;
   const t = useLocale();
   const p = view?.position;
@@ -207,7 +303,17 @@ function Remote({ live }: { live: LiveConnection }) {
           <ArrowRight className="size-5" />
         </Button>
       </div>
-      <div className="grid grid-cols-2 gap-2">
+      <div className="grid grid-cols-3 gap-2">
+        <Button
+          variant={laserOn && !disabled ? 'destructive' : 'outline'}
+          className="h-12 flex-col gap-0.5 text-xs"
+          aria-pressed={laserOn && !disabled}
+          disabled={disabled}
+          onClick={onLaser}
+        >
+          <Crosshair className="size-4" />
+          {t.live.laser}
+        </Button>
         {(['black', 'white'] as const).map((mode) => (
           <Button
             key={mode}

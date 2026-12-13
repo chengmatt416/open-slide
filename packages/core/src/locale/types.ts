@@ -700,6 +700,8 @@ export type Locale = {
     busy: string;
     page: string;
     /** template: "Remove {name} and disconnect their devices" */
+    laser: string;
+    laserHint: string;
     removePresenter: string;
     noProjection: string;
     local: string;

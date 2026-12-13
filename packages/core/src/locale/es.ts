@@ -678,6 +678,8 @@ export const es: Locale = {
     privateNote: 'Privadas para este enlace hasta que termine la sesión.',
     busy: 'Cambio de página en curso.',
     page: 'Página',
+    laser: 'Láser',
+    laserHint: 'Arrastra sobre la diapositiva para señalar',
     removePresenter: 'Quitar a {name} y desconectar sus dispositivos',
     noProjection: 'Empieza a presentar en el ordenador para usar este mando.',
     local:

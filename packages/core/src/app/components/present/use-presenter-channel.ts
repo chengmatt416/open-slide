@@ -20,6 +20,7 @@ export type PresenterCommand =
   | { type: 'request-state' }
   | { type: 'question'; question: { text: string; votes: number } | null }
   | { type: 'qr'; url: string | null }
+  | { type: 'laser'; point: { x: number; y: number } | null }
   | { type: 'share'; op: 'want'; sink: boolean; pace: number }
   | { type: 'share'; op: 'release' }
   | { type: 'share'; op: 'hold'; ms: number }

@@ -678,6 +678,8 @@ export const ja: Locale = {
     privateNote: 'この発表者専用。終了時に削除されます。',
     busy: 'ページを切り替え中です。',
     page: 'ページ',
+    laser: 'レーザー',
+    laserHint: 'スライド上をドラッグして指し示す',
     removePresenter: '{name} を削除して端末の接続を切る',
     noProjection: 'このリモコンを使うには、コンピューターでプレゼンを開始してください。',
     local:

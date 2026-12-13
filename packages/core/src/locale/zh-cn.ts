@@ -665,6 +665,8 @@ export const zhCN: Locale = {
     privateNote: '仅限这位演讲者的设备查看，场次结束后清除。',
     busy: '正在切换页面。',
     page: '页码',
+    laser: '激光笔',
+    laserHint: '在幻灯片上拖动即可指示',
     removePresenter: '移除 {name} 并断开其设备',
     noProjection: '请先在电脑上开始演示，才能使用此遥控器。',
     local: '此地址只能在本机使用。请在可信网络中运行 open-slide dev --host，让手机可以加入。',

@@ -9,6 +9,7 @@ import {
   type RoomMessage,
 } from '@/lib/live-room';
 import { useLocale } from '@/lib/use-locale';
+import { createLaserBus } from '../present/remote-laser';
 import { createFrameBus } from './frame-bus';
 
 // Phones usually open the dev server over plain http on the LAN, where
@@ -34,6 +35,7 @@ export function useLive(id: string, key?: string, onCommand?: (command: Navigati
   const [note, setNote] = useState<{ page: number; text: string }>();
   const [hasFrame, setHasFrame] = useState(false);
   const frames = useMemo(createFrameBus, []);
+  const laser = useMemo(createLaserBus, []);
   const command = useRef(onCommand);
   command.current = onCommand;
   const send = useCallback((action: RoomAction | ArrayBuffer) => {
@@ -73,7 +75,8 @@ export function useLive(id: string, key?: string, onCommand?: (command: Navigati
         if (message.type === 'view') {
           setView(message);
           retries = 0;
-        } else if (message.type === 'note') setNote(message);
+        } else if (message.type === 'laser') laser.emit(message.point);
+        else if (message.type === 'note') setNote(message);
         else if (message.type === 'command') command.current?.(message.command);
         else toast.error(t[message.error]);
       };
@@ -96,7 +99,7 @@ export function useLive(id: string, key?: string, onCommand?: (command: Navigati
       clearTimeout(timer);
       socket.current?.close();
     };
-  }, [id, key, t, frames]);
+  }, [id, key, t, frames, laser]);
 
   const editNote = (page: number, text: string) => {
     setNote({ page, text });
@@ -110,6 +113,7 @@ export function useLive(id: string, key?: string, onCommand?: (command: Navigati
     editNote,
     frames,
     hasFrame,
+    laser,
     note: note !== undefined && note.page === page ? note.text : undefined,
   };
 }

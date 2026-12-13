@@ -665,6 +665,8 @@ export const zhTW: Locale = {
     privateNote: '僅限這位講者的裝置查看，場次結束後清除。',
     busy: '正在切換頁面。',
     page: '頁碼',
+    laser: '雷射筆',
+    laserHint: '在投影片上拖曳即可指示',
     removePresenter: '移除 {name} 並中斷其裝置連線',
     noProjection: '請先在電腦上開始簡報，才能使用此遙控器。',
     local:

@@ -242,6 +242,11 @@ function Host({
     if (where && connected) send({ type: 'position', position: JSON.parse(where) });
   }, [where, connected, send]);
 
+  useEffect(
+    () => live.laser.subscribe((point) => toProjection({ type: 'laser', point })),
+    [live.laser, toProjection],
+  );
+
   // biome-ignore lint/correctness/useExhaustiveDependencies: a new viewer needs the current frame re-sent even if the picture is unchanged
   useEffect(() => {
     lastSent.current = 0;

@@ -670,6 +670,8 @@ export const en: Locale = {
     privateNote: 'Private to this presenter link until the session ends.',
     busy: 'A page change is in progress.',
     page: 'Page',
+    laser: 'Laser',
+    laserHint: 'Drag on the slide to point',
     removePresenter: 'Remove {name} and disconnect their devices',
     noProjection: 'Start presenting on the computer to use this remote.',
     local:

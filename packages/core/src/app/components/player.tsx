@@ -28,6 +28,7 @@ import { PresentLaserPointer } from './present/laser-pointer';
 import { PresentLastSlideHint } from './present/last-slide-hint';
 import { createPageTimes, foldPageTime } from './present/page-timer';
 import { PresentProgressBar } from './present/progress-bar';
+import { createLaserBus, RemoteLaser } from './present/remote-laser';
 import { useIdle } from './present/use-idle';
 import { usePointerNearBottom } from './present/use-pointer-near-bottom';
 import {
@@ -364,6 +365,9 @@ export function Player({
   );
   const [shareWanted, setShareWanted] = useState(false);
   const lastWant = useRef(0);
+  const laserBus = useMemo(createLaserBus, []);
+  const laserTarget = useCallback(() => nudgeRef.current?.querySelector('[data-osd-canvas]'), []);
+  const [remoteLaser, setRemoteLaser] = useState(false);
   const [audienceQr, setAudienceQr] = useState<string | null>(null);
   const qrTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(
@@ -388,6 +392,8 @@ export function Player({
           setShareWanted(false);
         } else if (msg.op === 'hold') streamer.hold(msg.ms);
         else streamer.refresh();
+      } else if (msg.type === 'laser') {
+        laserBus.emit(msg.point);
       } else if (msg.type === 'qr') {
         clearTimeout(qrTimer.current);
         setAudienceQr(msg.url);
@@ -414,7 +420,7 @@ export function Player({
         if (msg.slideId !== slideId) onSwitchSlide?.(msg.slideId);
       }
     },
-    [goNext, goPrev, handleIndexChange, pages.length, slideId, onSwitchSlide, streamer],
+    [goNext, goPrev, handleIndexChange, pages.length, slideId, onSwitchSlide, streamer, laserBus],
   );
 
   const channel = usePresenterChannel(slideId ?? '__none__', (msg) => {
@@ -442,6 +448,20 @@ export function Player({
   }, [streamer, shareWanted]);
 
   useEffect(() => () => streamer?.stop(), [streamer]);
+
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const off = laserBus.subscribe((point) => {
+      if (!point) return;
+      setRemoteLaser(true);
+      clearTimeout(timer);
+      timer = setTimeout(() => setRemoteLaser(false), 1700);
+    });
+    return () => {
+      off();
+      clearTimeout(timer);
+    };
+  }, [laserBus]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -555,7 +575,8 @@ export function Player({
   const chromeVisible = overlayActive || (isMobile ? mobileChromeVisible : pointerNearBottom);
   // Frames are captured from the screen, so the control bar or an overlay
   // would end up on the audience's phones.
-  const coveredByOverlay = chromeVisible || overlayActive || laser || !!blackout;
+  // Viewers draw the remote laser themselves, so it stays out of the frames.
+  const coveredByOverlay = chromeVisible || overlayActive || laser || remoteLaser || !!blackout;
   useEffect(() => {
     streamer?.setPaused(coveredByOverlay);
   }, [streamer, coveredByOverlay]);
@@ -609,6 +630,7 @@ export function Player({
       {controls && (
         <div data-osd-chrome style={{ display: 'contents' }}>
           <PresentProgressBar index={index} total={pages.length} visible={chromeVisible} />
+          <RemoteLaser bus={laserBus} target={laserTarget} />
           {audienceQr && <PresentAudienceQr url={audienceQr} />}
           {audienceQuestion && <PresentAudienceQuestion question={audienceQuestion} />}
           <PresentBlackoutOverlay mode={blackout} />

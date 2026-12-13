@@ -210,4 +210,30 @@ describe('LiveRoom', () => {
     expect(early.messages.at(-1)).toEqual({ type: 'error', error: 'denied' });
     expect(early.view().questions).toEqual([]);
   });
+
+  it('passes a presenter laser to the projection and slide viewers only', () => {
+    const { host, join, act } = room();
+    act(host, {
+      type: 'position',
+      position: { index: 0, pageCount: 3, stepIndex: 0, stepCount: 0, blackout: null },
+    });
+    act(host, { type: 'invite', name: 'Ada' });
+    const key = host.view().presenters?.[0].key ?? '';
+    const remote = peer();
+    act(remote, { type: 'join', client: client(3), key });
+    const viewer = join(2);
+    act(remote, { type: 'laser', point: { x: 0.25, y: 0.5 } });
+    expect(host.messages.at(-1)).toEqual({ type: 'laser', point: { x: 0.25, y: 0.5 } });
+    expect(viewer.messages.at(-1)).toEqual({ type: 'laser', point: { x: 0.25, y: 0.5 } });
+    act(remote, { type: 'laser', point: { x: 0.3, y: 0.5 } });
+    expect(host.messages.at(-1)).toEqual({ type: 'laser', point: { x: 0.25, y: 0.5 } });
+    act(remote, { type: 'laser', point: null });
+    expect(host.messages.at(-1)).toEqual({ type: 'laser', point: null });
+    act(viewer, { type: 'laser', point: { x: 0.5, y: 0.5 } });
+    act(remote, { type: 'laser', point: { x: 2, y: 0.5 } });
+    expect(host.messages.at(-1)).toEqual({ type: 'laser', point: null });
+    act(host, { type: 'mode', mode: 'qa' });
+    act(remote, { type: 'laser', point: null });
+    expect(viewer.messages.at(-1)?.type).toBe('view');
+  });
 });
