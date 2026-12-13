@@ -3,7 +3,13 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { expect, type Page, test } from '@playwright/test';
 import { strToU8, zipSync } from 'fflate';
-import { deleteSlide, editorCanvas, slideSourcePath, TINY_PNG } from './helpers.ts';
+import {
+  deleteSlide,
+  editorCanvas,
+  readSlideSource,
+  slideSourcePath,
+  TINY_PNG,
+} from './helpers.ts';
 
 const imported: string[] = [];
 
@@ -23,6 +29,72 @@ async function importFile(page: Page, name: string, mimeType: string, buffer: Bu
 
 const assetPath = (slideId: string, file: string) =>
   path.join(path.dirname(slideSourcePath(slideId)), 'assets', file);
+
+const NS = {
+  p: 'http://schemas.openxmlformats.org/presentationml/2006/main',
+  a: 'http://schemas.openxmlformats.org/drawingml/2006/main',
+  r: 'http://schemas.openxmlformats.org/officeDocument/2006/relationships',
+  rel: 'http://schemas.openxmlformats.org/package/2006/relationships',
+  type: 'http://schemas.openxmlformats.org/officeDocument/2006/relationships',
+};
+
+const rels = (links: [string, string, string][]) =>
+  `<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="${NS.rel}">${links
+    .map(
+      ([id, type, target]) =>
+        `<Relationship Id="${id}" Type="${NS.type}/${type}" Target="${target}"/>`,
+    )
+    .join('')}</Relationships>`;
+
+// The smallest PowerPoint the importer reads: one 16:9 slide with a title,
+// a bold red text box, a picture and speaker notes.
+function tinyPptx() {
+  const shape = (id: number, x: number, y: number, body: string) =>
+    `<p:sp><p:nvSpPr><p:cNvPr id="${id}" name="Box ${id}"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr>` +
+    `<p:spPr><a:xfrm><a:off x="${x}" y="${y}"/><a:ext cx="6096000" cy="1143000"/></a:xfrm></p:spPr>` +
+    `<p:txBody><a:bodyPr/>${body}</p:txBody></p:sp>`;
+  const slide =
+    `<?xml version="1.0" encoding="UTF-8"?><p:sld xmlns:p="${NS.p}" xmlns:a="${NS.a}" xmlns:r="${NS.r}"><p:cSld><p:spTree>` +
+    shape(
+      2,
+      914400,
+      457200,
+      '<a:p><a:r><a:rPr sz="4400"/><a:t>Quarterly review</a:t></a:r></a:p>',
+    ) +
+    shape(
+      3,
+      914400,
+      2286000,
+      '<a:p><a:r><a:rPr sz="2400" b="1"><a:solidFill><a:srgbClr val="C00000"/></a:solidFill></a:rPr><a:t>Revenue up 12%</a:t></a:r></a:p>',
+    ) +
+    `<p:pic><p:nvPicPr><p:cNvPr id="4" name="Logo"/><p:cNvPicPr/><p:nvPr/></p:nvPicPr>` +
+    `<p:blipFill><a:blip r:embed="rId2"/></p:blipFill>` +
+    `<p:spPr><a:xfrm><a:off x="9144000" y="457200"/><a:ext cx="914400" cy="914400"/></a:xfrm></p:spPr></p:pic>` +
+    `</p:spTree></p:cSld></p:sld>`;
+  const notes =
+    `<?xml version="1.0" encoding="UTF-8"?><p:notes xmlns:p="${NS.p}" xmlns:a="${NS.a}"><p:cSld><p:spTree>` +
+    `<p:sp><p:nvSpPr><p:cNvPr id="2" name="Notes"/><p:cNvSpPr/><p:nvPr><p:ph type="body"/></p:nvPr></p:nvSpPr><p:spPr/>` +
+    `<p:txBody><a:bodyPr/><a:p><a:r><a:t>Mention the new region</a:t></a:r></a:p></p:txBody></p:sp>` +
+    `</p:spTree></p:cSld></p:notes>`;
+  return Buffer.from(
+    zipSync({
+      'ppt/presentation.xml': strToU8(
+        `<?xml version="1.0" encoding="UTF-8"?><p:presentation xmlns:p="${NS.p}" xmlns:r="${NS.r}">` +
+          `<p:sldIdLst><p:sldId id="256" r:id="rId2"/></p:sldIdLst><p:sldSz cx="12192000" cy="6858000"/></p:presentation>`,
+      ),
+      'ppt/_rels/presentation.xml.rels': strToU8(rels([['rId2', 'slide', 'slides/slide1.xml']])),
+      'ppt/slides/slide1.xml': strToU8(slide),
+      'ppt/slides/_rels/slide1.xml.rels': strToU8(
+        rels([
+          ['rId2', 'image', '../media/image1.png'],
+          ['rId3', 'notesSlide', '../notesSlides/notesSlide1.xml'],
+        ]),
+      ),
+      'ppt/media/image1.png': TINY_PNG,
+      'ppt/notesSlides/notesSlide1.xml': strToU8(notes),
+    }),
+  );
+}
 
 test.describe('importing decks', () => {
   test('a zipped deck folder becomes a new deck', async ({ page }) => {
@@ -44,6 +116,28 @@ export default [One] satisfies Page[];
     expect(slideId).toBe('zip-import');
     await expect(editorCanvas(page).getByText('Unpacked from a zip')).toBeVisible();
     expect(await readFile(assetPath(slideId, 'dot.png'))).toEqual(TINY_PNG);
+  });
+
+  test('a PowerPoint file becomes a deck with editable text, images and notes', async ({
+    page,
+  }) => {
+    const slideId = await importFile(
+      page,
+      'Quarterly review.pptx',
+      'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+      tinyPptx(),
+    );
+
+    expect(slideId).toBe('quarterly-review');
+    await expect(editorCanvas(page).getByText('Quarterly review')).toBeVisible();
+    await expect(editorCanvas(page).getByText('Revenue up 12%')).toHaveCSS(
+      'color',
+      'rgb(192, 0, 0)',
+    );
+    const source = await readSlideSource(slideId);
+    expect(source).toContain('import image1 from "./assets/image-1.png";');
+    expect(source).toContain('"Mention the new region"');
+    expect(await readFile(assetPath(slideId, 'image-1.png'))).toEqual(TINY_PNG);
   });
 
   test('a file that is not a deck is refused without creating one', async ({ page }) => {
