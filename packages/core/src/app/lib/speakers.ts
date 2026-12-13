@@ -1,5 +1,10 @@
 export type Speaker = { id: string; name: string };
-export type PageSpeaker = { speaker: string; notes?: string };
+
+import { PRIORITY_MAX, type PresenterPlan } from './live-room';
+
+// priority: during a live session the highest-priority speaker on a page
+// controls it, and equal priorities share control. Missing means 1.
+export type PageSpeaker = { speaker: string; priority?: number; notes?: string };
 export type DeckSpeakers = {
   speakers: Speaker[];
   pages: Record<number, PageSpeaker[]>;
@@ -40,6 +45,12 @@ export function normalizeSpeakers(raw: unknown): DeckSpeakers {
       if (!ids.has(entry.speaker) || seen.has(entry.speaker)) continue;
       seen.add(entry.speaker);
       const next: PageSpeaker = { speaker: entry.speaker };
+      if (
+        typeof entry.priority === 'number' &&
+        Number.isInteger(entry.priority) &&
+        entry.priority > 1
+      )
+        next.priority = Math.min(PRIORITY_MAX, entry.priority);
       if (typeof entry.notes === 'string' && entry.notes.trim()) {
         const notes = entry.notes.slice(0, NOTE_LIMIT);
         if (notes.length <= budget) {
@@ -95,4 +106,20 @@ export function removeSpeaker(deck: DeckSpeakers, id: string): DeckSpeakers {
     if (kept.length) pages[Number(key)] = kept;
   }
   return { speakers: deck.speakers.filter((s) => s.id !== id), pages };
+}
+
+export const priorityOf = (entry: PageSpeaker) => entry.priority ?? 1;
+
+export function toPlan(deck: DeckSpeakers, pageCount: number): PresenterPlan[] {
+  return deck.speakers.map(({ id, name }) => {
+    const plan: PresenterPlan = { name, priorities: {}, notes: {} };
+    for (const [key, entries] of Object.entries(deck.pages)) {
+      const page = Number(key);
+      const entry = entries.find((e) => e.speaker === id);
+      if (page >= pageCount || !entry) continue;
+      plan.priorities[page] = priorityOf(entry);
+      if (entry.notes) plan.notes[page] = entry.notes;
+    }
+    return plan;
+  });
 }

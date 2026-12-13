@@ -703,6 +703,15 @@ export type Locale = {
     /** template: "Remove {name} and disconnect their devices" */
     laser: string;
     laserHint: string;
+    speakersTitle: string;
+    editSpeakers: string;
+    speakersNone: string;
+    speakerPages: string;
+    speakersHint: string;
+    current: string;
+    priority: string;
+    priorityHint: string;
+    controlledBy: string;
     removePresenter: string;
     noProjection: string;
     local: string;
@@ -748,6 +757,11 @@ export type Locale = {
     renameSpeaker: string;
     emptyRoster: string;
     add: string;
+    soloHint: string;
+    sharedHint: string;
+    priority: string;
+    lowerPriority: string;
+    raisePriority: string;
   };
 
   themes: {

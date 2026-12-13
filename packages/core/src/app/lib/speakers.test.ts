@@ -6,6 +6,7 @@ import {
   removeSpeaker,
   setPageSpeakers,
   speakersOnPage,
+  toPlan,
 } from './speakers';
 
 const deck: DeckSpeakers = {
@@ -61,5 +62,19 @@ describe('deck speakers', () => {
     const withoutBob = removeSpeaker(deck, 'bob');
     expect(withoutBob.speakers).toEqual([{ id: 'ada', name: 'Ada' }]);
     expect(withoutBob.pages).toEqual({ 0: deck.pages[0], 1: [{ speaker: 'ada' }] });
+  });
+
+  it('turns the assignments into a live session plan', () => {
+    const withPriority = setPageSpeakers(deck, 1, [
+      { speaker: 'ada', priority: 3 },
+      { speaker: 'bob' },
+    ]);
+    expect(toPlan(withPriority, 2)).toEqual([
+      { name: 'Ada', priorities: { 0: 1, 1: 3 }, notes: { 0: 'Open strong' } },
+      { name: 'Bob', priorities: { 1: 1 }, notes: {} },
+    ]);
+    expect(
+      normalizeSpeakers({ ...deck, pages: { 0: [{ speaker: 'ada', priority: 500 }] } }).pages,
+    ).toEqual({ 0: [{ speaker: 'ada', priority: 99 }] });
   });
 });

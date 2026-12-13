@@ -12,7 +12,7 @@ import {
 import { validateMutationRequest } from '../../http/request-guard.ts';
 import { type ApiContext, json, readBody, resolveSlideEntryPath } from './context.ts';
 
-// POST /__live                 { slideId, title, mode } → { id, key, network? }
+// POST /__live                 { slideId, title, mode, pageCount, plan? } → { id, key, network? }
 // WS   /__live/<id>            room socket for the host (with its key) and the audience
 
 const ROOM_PATH = /^\/__live\/([a-f\d-]{36})$/;
@@ -28,14 +28,20 @@ export function registerLiveRoutes(server: ViteDevServer, ctx: ApiContext) {
     const check = validateMutationRequest(req, { requireJsonBody: true });
     if (!check.ok) return json(res, check.status, { error: check.error });
     try {
-      const body = (await readBody(req, 16000)) as {
+      const body = (await readBody(req, 700000)) as {
         slideId?: unknown;
         title?: unknown;
         mode?: unknown;
+        pageCount?: unknown;
+        plan?: unknown;
       };
       const entry = typeof body.slideId === 'string' && resolveSlideEntryPath(ctx, body.slideId);
       if (!entry || !existsSync(entry)) return json(res, 404, { error: 'slide not found' });
-      const data = newRoom(body.title, body.mode);
+      const pageCount =
+        Number.isInteger(body.pageCount) && (body.pageCount as number) > 0
+          ? Math.min(10000, body.pageCount as number)
+          : 0;
+      const data = newRoom(body.title, body.mode, body.plan, pageCount);
       if (!data) return json(res, 400, { error: 'invalid session' });
       const id = randomUUID();
       const room = new LiveRoom(data, () => {

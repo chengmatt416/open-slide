@@ -673,6 +673,17 @@ export const en: Locale = {
     page: 'Page',
     laser: 'Laser',
     laserHint: 'Drag on the slide to point',
+    speakersTitle: 'Speakers from the editor',
+    editSpeakers: 'Open the editor',
+    speakersNone: 'No speakers assigned yet.',
+    speakerPages: '{count} pages',
+    speakersHint:
+      "Assign speakers to each page in the editor's Speakers panel. Each one gets a private link when you start.",
+    current: 'Current page',
+    priority: 'Priority (0 = off this page)',
+    priorityHint:
+      "Speakers assigned to a page lead it: the highest online priority controls it and ties share. If none of a page's speakers is online, any remote can control it. The host can always navigate.",
+    controlledBy: 'Controlled by {names}',
     removePresenter: 'Remove {name} and disconnect their devices',
     noProjection: 'Start presenting on the computer to use this remote.',
     local:
@@ -717,6 +728,11 @@ export const en: Locale = {
     renameSpeaker: 'Rename speaker',
     emptyRoster: 'Add the people who will present this deck.',
     add: 'Add',
+    soloHint: 'This speaker controls the page.',
+    sharedHint: 'Highest priority leads; equal priorities share control.',
+    priority: 'Priority',
+    lowerPriority: 'Lower priority for {name}',
+    raisePriority: 'Raise priority for {name}',
   },
 
   themes: {

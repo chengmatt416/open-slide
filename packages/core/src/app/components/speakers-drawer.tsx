@@ -3,6 +3,7 @@ import {
   ChevronUp,
   Copy,
   Eraser,
+  Minus,
   NotebookPen,
   Pencil,
   Plus,
@@ -14,11 +15,13 @@ import {
 import { useEffect, useState } from 'react';
 import { PANEL_TRANSITION_MS, usePanelMount } from '@/components/panel/panel-shell';
 import { Button } from '@/components/ui/button';
+import { PRIORITY_MAX } from '@/lib/live-room';
 import {
   MAX_SPEAKERS,
   NOTE_LIMIT,
   newSpeakerId,
   type PageSpeaker,
+  priorityOf,
   removeSpeaker,
   setPageSpeakers,
   speakersOnPage,
@@ -57,6 +60,14 @@ export function SpeakersDrawer({ slideId, index, total }: Props) {
     update((current) => setPageSpeakers(current, index, change(current.pages[index] ?? [])));
   const assign = (id: string) => edit((entries) => [...entries, { speaker: id }]);
   const unassign = (id: string) => edit((entries) => entries.filter((e) => e.speaker !== id));
+  const setPriority = (id: string, value: number) =>
+    edit((entries) =>
+      entries.map((e) =>
+        e.speaker === id
+          ? { ...e, priority: value > 1 ? Math.min(PRIORITY_MAX, value) : undefined }
+          : e,
+      ),
+    );
   const setNote = (id: string, text: string) =>
     edit((entries) =>
       entries.map((e) => (e.speaker === id ? { ...e, notes: text || undefined } : e)),
@@ -197,6 +208,8 @@ export function SpeakersDrawer({ slideId, index, total }: Props) {
               <>
                 <div className="flex flex-wrap items-center gap-2 text-[11.5px] text-muted-foreground">
                   {onPage.length === 0 && <span>{d.nobody}</span>}
+                  {onPage.length === 1 && <span>{d.soloHint}</span>}
+                  {onPage.length >= 2 && <span>{d.sharedHint}</span>}
                   <span className="ml-auto flex gap-1">
                     <Button
                       size="xs"
@@ -245,6 +258,34 @@ export function SpeakersDrawer({ slideId, index, total }: Props) {
                           <span className="min-w-0 flex-1 truncate text-[13px] font-medium">
                             {entry.name}
                           </span>
+                          {onPage.length >= 2 && (
+                            <span className="flex items-center gap-0.5">
+                              <span className="text-[11px] text-muted-foreground">
+                                {d.priority}
+                              </span>
+                              <Button
+                                size="icon-xs"
+                                variant="ghost"
+                                aria-label={format(d.lowerPriority, { name: entry.name })}
+                                disabled={priorityOf(entry) <= 1}
+                                onClick={() => setPriority(entry.speaker, priorityOf(entry) - 1)}
+                              >
+                                <Minus />
+                              </Button>
+                              <span className="w-5 text-center font-mono text-[12px] tabular-nums">
+                                {priorityOf(entry)}
+                              </span>
+                              <Button
+                                size="icon-xs"
+                                variant="ghost"
+                                aria-label={format(d.raisePriority, { name: entry.name })}
+                                disabled={priorityOf(entry) >= PRIORITY_MAX}
+                                onClick={() => setPriority(entry.speaker, priorityOf(entry) + 1)}
+                              >
+                                <Plus />
+                              </Button>
+                            </span>
+                          )}
                           <Button
                             size="icon-sm"
                             variant="ghost"

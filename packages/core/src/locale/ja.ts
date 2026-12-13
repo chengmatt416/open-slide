@@ -681,6 +681,17 @@ export const ja: Locale = {
     page: 'ページ',
     laser: 'レーザー',
     laserHint: 'スライド上をドラッグして指し示す',
+    speakersTitle: 'エディターで設定した発表者',
+    editSpeakers: 'エディターを開く',
+    speakersNone: '発表者がまだ割り当てられていません。',
+    speakerPages: '{count} ページ',
+    speakersHint:
+      'エディターの「発表者」パネルでページごとに発表者を割り当てます。開始すると発表者ごとに専用リンクが発行されます。',
+    current: '現在のページ',
+    priority: '優先度（0 = このページに不在）',
+    priorityHint:
+      'ページは割り当てられた発表者が操作します。オンラインで優先度が最も高い人が主導し、同じなら共同で操作します。そのページの発表者が誰もオンラインでなければ、どのリモコンでも操作できます。ホストは常にページ送りできます。',
+    controlledBy: '{names} が操作中',
     removePresenter: '{name} を削除して端末の接続を切る',
     noProjection: 'このリモコンを使うには、コンピューターでプレゼンを開始してください。',
     local:
@@ -725,6 +736,11 @@ export const ja: Locale = {
     renameSpeaker: '発表者名を変更',
     emptyRoster: 'このデッキを発表する人を追加します。',
     add: '追加',
+    soloHint: 'この発表者がページを操作します。',
+    sharedHint: '優先度が最も高い人が主導し、同じ優先度なら共同で操作します。',
+    priority: '優先度',
+    lowerPriority: '{name} の優先度を下げる',
+    raisePriority: '{name} の優先度を上げる',
   },
 
   themes: {

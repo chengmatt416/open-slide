@@ -34,10 +34,14 @@ import {
   type LiveMode,
   type LivePosition,
   NAME_MAX,
+  PRIORITY_MAX,
+  pageIndexes,
   showsQuestions,
   showsSlides,
 } from '@/lib/live-room';
+import { type DeckSpeakers, toPlan } from '@/lib/speakers';
 import { format, useLocale } from '@/lib/use-locale';
+import { useDeckSpeakers } from '@/lib/use-speakers';
 import { cn } from '@/lib/utils';
 import { createFrameBus } from './frame-bus';
 import { FrameCanvas } from './frame-canvas';
@@ -61,18 +65,28 @@ const modeIcons: Record<LiveMode, ComponentType<{ className?: string }>> = {
 type Props = {
   slideId: string;
   title: string;
+  pageCount: number;
   state: PresenterState | null;
   toProjection: ToProjection;
   onActive: (active: boolean) => void;
   onStats: (stats: LiveStats | null) => void;
 };
 
-export function LivePanel({ slideId, title, state, toProjection, onActive, onStats }: Props) {
+export function LivePanel({
+  slideId,
+  title,
+  pageCount,
+  state,
+  toProjection,
+  onActive,
+  onStats,
+}: Props) {
   const [session, setSession] = useState<Session>();
   const [mode, setMode] = useState<LiveMode>('both');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
   const t = useLocale().live;
+  const speakers = useDeckSpeakers(slideId);
   // The projection window owns the screen capture; this channel carries its
   // frames and capture state back to the panel.
   const sendRef = useRef<(message: PresenterCommand) => void>(() => {});
@@ -91,7 +105,13 @@ export function LivePanel({ slideId, title, state, toProjection, onActive, onSta
       const response = await fetch('/__live', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ slideId, title, mode }),
+        body: JSON.stringify({
+          slideId,
+          title,
+          mode,
+          pageCount,
+          plan: toPlan(speakers, pageCount),
+        }),
         signal: AbortSignal.timeout(15000),
       });
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
@@ -142,6 +162,7 @@ export function LivePanel({ slideId, title, state, toProjection, onActive, onSta
               />
             ))}
           </fieldset>
+          <SpeakerSummary deck={speakers} pageCount={pageCount} slideId={slideId} />
           <div className="mt-auto space-y-2">
             {showsSlides(mode) && (
               <p className="text-[11.5px] leading-relaxed text-muted-foreground">{t.shareBefore}</p>
@@ -532,11 +553,59 @@ function ShareStatus({ streamer }: { streamer: FrameSource }) {
   );
 }
 
+function SpeakerSummary({
+  deck,
+  pageCount,
+  slideId,
+}: {
+  deck: DeckSpeakers;
+  pageCount: number;
+  slideId: string;
+}) {
+  const t = useLocale().live;
+  const plan = toPlan(deck, pageCount);
+  return (
+    <section className="space-y-3 rounded-lg border border-border/70 p-3">
+      <div className="flex items-center gap-2">
+        <Users className="size-4 text-muted-foreground" />
+        <h3 className="text-[13px] font-medium">{t.speakersTitle}</h3>
+        <a
+          href={`${import.meta.env.BASE_URL}s/${encodeURIComponent(slideId)}`}
+          target="_blank"
+          rel="noreferrer"
+          className="ml-auto text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground"
+        >
+          {t.editSpeakers}
+        </a>
+      </div>
+      {plan.length === 0 ? (
+        <p className="text-xs text-muted-foreground">{t.speakersNone}</p>
+      ) : (
+        <ul className="flex flex-wrap gap-1.5">
+          {plan.map((speaker) => (
+            <li
+              key={speaker.name}
+              className="inline-flex items-center gap-1.5 rounded-full bg-muted px-2.5 py-1 text-xs"
+            >
+              <span>{speaker.name}</span>
+              <span className="text-muted-foreground tabular-nums">
+                {format(t.speakerPages, { count: Object.keys(speaker.priorities).length })}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+      <p className="text-[11.5px] leading-relaxed text-muted-foreground">{t.speakersHint}</p>
+    </section>
+  );
+}
+
 function Presenters({ url, live }: { url: string; live: LiveConnection }) {
   const { live: t, common } = useLocale();
   const { view, send } = live;
   const [name, setName] = useState('');
   const [selected, setSelected] = useState<string>();
+  const [page, setPage] = useState<number>();
   const presenters = view?.presenters ?? [];
   const presenter = presenters.find((p) => p.key === selected) ?? presenters.at(-1);
   const clean = name.trim();
@@ -591,10 +660,78 @@ function Presenters({ url, live }: { url: string; live: LiveConnection }) {
               <Trash2 />
             </Button>
           </div>
+          {view?.position && (
+            <PriorityEditor
+              key={`priority:${presenter.key}`}
+              position={view.position}
+              priorities={presenter.priorities}
+              page={page}
+              onPage={setPage}
+              onChange={(index, value) =>
+                send({ type: 'priority', key: presenter.key, page: index, value })
+              }
+            />
+          )}
           <Invite key={presenter.key} label={presenter.name} url={`${url}#key=${presenter.key}`} />
         </>
       )}
     </div>
+  );
+}
+
+function PriorityEditor({
+  position,
+  priorities,
+  page,
+  onPage,
+  onChange,
+}: {
+  position: LivePosition;
+  priorities: Record<number, number>;
+  page: number | undefined;
+  onPage: (page: number | undefined) => void;
+  onChange: (page: number, value: number) => void;
+}) {
+  const t = useLocale().live;
+  const index = page ?? position.index;
+  return (
+    <>
+      <div className="flex gap-2 text-xs">
+        <label className="min-w-0 flex-1 space-y-1">
+          {t.page}
+          <select
+            className="block h-9 w-full rounded-md border border-border bg-background px-2"
+            value={page ?? ''}
+            onChange={(e) => onPage(e.target.value === '' ? undefined : Number(e.target.value))}
+          >
+            <option value="">
+              {t.current} · {position.index + 1}
+            </option>
+            {pageIndexes(position.pageCount).map((i) => (
+              <option key={i} value={i}>
+                {i + 1} · {priorities[i] ?? 0}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="flex-1 space-y-1">
+          {t.priority}
+          <input
+            type="number"
+            min="0"
+            max={PRIORITY_MAX}
+            className="block h-9 w-full rounded-md border border-border bg-transparent px-2"
+            key={index}
+            defaultValue={priorities[index] ?? 0}
+            onChange={(e) => {
+              if (e.target.value !== '' && e.target.validity.valid)
+                onChange(index, Number(e.target.value));
+            }}
+          />
+        </label>
+      </div>
+      <p className="text-xs leading-relaxed text-muted-foreground">{t.priorityHint}</p>
+    </>
   );
 }
 
