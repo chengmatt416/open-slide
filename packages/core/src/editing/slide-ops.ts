@@ -230,6 +230,30 @@ export async function createBlankSlideDir(
   return { ok: false, status: 409, error: 'no free slide id' };
 }
 
+// Claims `slides/<base>` (or `<base>-2`, `<base>-3`, …) by creating the empty
+// folder, so two concurrent requests can never land in the same directory.
+export async function reserveSlideDir(
+  slidesRoot: string,
+  base: string,
+): Promise<{ ok: true; slideId: string; dir: string } | { ok: false; error: string }> {
+  const root = path.resolve(slidesRoot);
+  const stem = SLIDE_ID_RE.test(base) ? base : 'imported';
+  await fs.mkdir(root, { recursive: true });
+  for (let suffix = 1; suffix < 1000; suffix++) {
+    const slideId = suffix === 1 ? stem : `${stem}-${suffix}`;
+    if (await slideIdTaken(root, slideId)) continue;
+    const dir = path.join(root, slideId);
+    try {
+      await fs.mkdir(dir);
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === 'EEXIST') continue;
+      return { ok: false, error: String((err as Error).message ?? err) };
+    }
+    return { ok: true, slideId, dir };
+  }
+  return { ok: false, error: 'no free slide id' };
+}
+
 export function slugifyTitle(title: string): string {
   return title
     .normalize('NFKD')

@@ -6,6 +6,7 @@ import { type ApiPluginOptions, makeContext } from './routes/context.ts';
 import { registerEditRoutes } from './routes/edit.ts';
 import { registerFolderRoutes } from './routes/folders.ts';
 import { registerGfontsRoutes } from './routes/gfonts.ts';
+import { registerImportRoutes } from './routes/import.ts';
 import { registerRestartRoutes } from './routes/restart.ts';
 import { registerSlideRoutes } from './routes/slides.ts';
 import { registerSvglRoutes } from './routes/svgl.ts';
@@ -31,6 +32,7 @@ export function apiPlugin(opts: ApiPluginOptions): Plugin {
       registerEditRoutes(server, ctx);
       registerCommentRoutes(server, ctx);
       registerSlideRoutes(server, ctx);
+      registerImportRoutes(server, ctx);
       registerAssetRoutes(server, ctx);
       registerSvglRoutes(server);
       registerGfontsRoutes(server);

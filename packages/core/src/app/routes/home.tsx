@@ -11,6 +11,7 @@ import {
   Plus,
   Search,
   Trash2,
+  Upload,
   X,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -32,6 +33,8 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { useAgentStatus, useCreateDeck } from '@/lib/agent/use-agent';
+import { openDeckInHost } from '@/lib/desktop';
+import { importDeckArchive } from '@/lib/import-deck';
 import { format, useLocale } from '@/lib/use-locale';
 import { cn, pad2 } from '@/lib/utils';
 import { ProviderLogo } from '../components/agent/provider-logo';
@@ -197,6 +200,7 @@ export function Home() {
           <div className="ml-auto flex w-full items-center gap-2 md:w-auto">
             <SortControl value={sortKey} onChange={setSortKey} />
             <SearchInput value={query} onChange={setQuery} />
+            {import.meta.env.DEV && <ImportDeckButton />}
             {import.meta.env.DEV && <NewDeckButton />}
           </div>
         </div>
@@ -351,6 +355,53 @@ function NewDeckButton() {
       <Plus />
       {t.agent.createDeck}
     </Button>
+  );
+}
+
+function ImportDeckButton() {
+  const t = useLocale();
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [busy, setBusy] = useState(false);
+  const importFile = async (file: File) => {
+    setBusy(true);
+    try {
+      const slideId = await importDeckArchive(file, file.name);
+      // A full load picks up the new deck, which the slide list only learns about over HMR.
+      if (!openDeckInHost(slideId)) {
+        window.location.assign(`${import.meta.env.BASE_URL}s/${encodeURIComponent(slideId)}`);
+      }
+    } catch (err) {
+      toast.error(t.home.importDeckFailed, {
+        description: err instanceof Error ? err.message : undefined,
+      });
+      setBusy(false);
+    }
+  };
+  return (
+    <>
+      <Button
+        size="sm"
+        variant="outline"
+        className="h-8 shrink-0"
+        disabled={busy}
+        title={t.home.importDeckHint}
+        onClick={() => inputRef.current?.click()}
+      >
+        <Upload />
+        {busy ? t.home.importingDeck : t.home.importDeck}
+      </Button>
+      <input
+        ref={inputRef}
+        type="file"
+        accept=".zip,application/zip"
+        hidden
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          e.target.value = '';
+          if (file) void importFile(file);
+        }}
+      />
+    </>
   );
 }
 
