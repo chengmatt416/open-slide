@@ -143,7 +143,25 @@ type InlineStyleHandler = (ops: EditOp[]) => boolean;
 // properties that a newer provider has saved since.
 const editLedger = createWriteLedger();
 
-type AssetAttrOp = { assetPath: string; previewUrl: string };
+// `previewUrl` is what the attribute shows while unsaved (null removes it);
+// `write` is the op that saves it.
+type AttrOp = {
+  previewUrl: string | null;
+  write: Extract<EditOp, { kind: 'set-attr-asset' | 'set-animate' }>;
+};
+
+const ANIMATE_ATTR = 'data-animate';
+
+function setAttrPreview(el: HTMLElement, attr: string, value: string | null) {
+  if (value === null) el.removeAttribute(attr);
+  else el.setAttribute(attr, value);
+}
+
+function attrOpTarget(op: Extract<EditOp, { kind: 'set-attr-asset' | 'set-animate' }>) {
+  return op.kind === 'set-animate'
+    ? { attr: ANIMATE_ATTR, preview: op.value }
+    : { attr: op.attr, preview: op.previewUrl };
+}
 type Sequenced<T> = T & { seq: number };
 type StyleOp = { value: string | null; prevText?: string };
 
@@ -157,7 +175,7 @@ type Bucket = {
   // Style/attr ops stay shared because they edit the JSX definition.
   textEdits: Map<string, TextEditStep[]>;
   textTargets: Map<string, SelectedTarget & { pageIndex: number }>;
-  attrOps: Map<string, Sequenced<AssetAttrOp>>;
+  attrOps: Map<string, Sequenced<AttrOp>>;
   // Pre-edit snapshot of the DOM, captured the first time we touch
   // each style key / text / attribute. Used by `cancelEdits` to revert.
   origStyle: Map<string, string>;
@@ -734,19 +752,16 @@ export function InspectorProvider({
                 steps,
               );
           }
-        } else if (op.kind === 'set-attr-asset') {
-          if (anchor && !bucket.origAttrs.has(op.attr)) {
+        } else if (op.kind === 'set-attr-asset' || op.kind === 'set-animate') {
+          const { attr, preview } = attrOpTarget(op);
+          if (anchor && !bucket.origAttrs.has(attr)) {
             bucket.origAttrs.set(
-              op.attr,
-              anchor.hasAttribute(op.attr) ? anchor.getAttribute(op.attr) : null,
+              attr,
+              anchor.hasAttribute(attr) ? anchor.getAttribute(attr) : null,
             );
           }
-          bucket.attrOps.set(op.attr, {
-            assetPath: op.assetPath,
-            previewUrl: op.previewUrl,
-            seq,
-          });
-          if (anchor?.isConnected) anchor.setAttribute(op.attr, op.previewUrl);
+          bucket.attrOps.set(attr, { previewUrl: preview, write: op, seq });
+          if (anchor?.isConnected) setAttrPreview(anchor, attr, preview);
         }
       }
       refreshCount();
@@ -772,7 +787,7 @@ export function InspectorProvider({
   type AttrSnap = {
     kind: 'attr';
     attr: string;
-    value: Sequenced<AssetAttrOp> | string | null;
+    value: Sequenced<AttrOp> | string | null;
     source: 'op' | 'orig' | 'dom-missing' | 'dom-present';
   };
   type Snap = StyleSnap | TextSnap | AttrSnap;
@@ -811,26 +826,27 @@ export function InspectorProvider({
             html: bucket?.origHtmls.get(instanceId),
             text: bucket?.origTexts.get(instanceId)?.value,
           });
-        } else if (op.kind === 'set-attr-asset') {
-          const prev = bucket?.attrOps.get(op.attr);
+        } else if (op.kind === 'set-attr-asset' || op.kind === 'set-animate') {
+          const { attr } = attrOpTarget(op);
+          const prev = bucket?.attrOps.get(attr);
           if (prev) {
-            snaps.push({ kind: 'attr', attr: op.attr, value: prev, source: 'op' });
-          } else if (bucket?.origAttrs.has(op.attr)) {
+            snaps.push({ kind: 'attr', attr, value: prev, source: 'op' });
+          } else if (bucket?.origAttrs.has(attr)) {
             snaps.push({
               kind: 'attr',
-              attr: op.attr,
-              value: bucket.origAttrs.get(op.attr) ?? null,
+              attr,
+              value: bucket.origAttrs.get(attr) ?? null,
               source: 'orig',
             });
-          } else if (anchor.hasAttribute(op.attr)) {
+          } else if (anchor.hasAttribute(attr)) {
             snaps.push({
               kind: 'attr',
-              attr: op.attr,
-              value: anchor.getAttribute(op.attr),
+              attr,
+              value: anchor.getAttribute(attr),
               source: 'dom-present',
             });
           } else {
-            snaps.push({ kind: 'attr', attr: op.attr, value: null, source: 'dom-missing' });
+            snaps.push({ kind: 'attr', attr, value: null, source: 'dom-missing' });
           }
         }
       }
@@ -883,9 +899,9 @@ export function InspectorProvider({
           }
         } else if (snap.kind === 'attr') {
           if (snap.source === 'op') {
-            const op = snap.value as Sequenced<AssetAttrOp>;
+            const op = snap.value as Sequenced<AttrOp>;
             bucket.attrOps.set(snap.attr, { ...op, seq: editLedger.next() });
-            if (sharedAnchor?.isConnected) sharedAnchor.setAttribute(snap.attr, op.previewUrl);
+            if (sharedAnchor?.isConnected) setAttrPreview(sharedAnchor, snap.attr, op.previewUrl);
           } else {
             bucket.attrOps.delete(snap.attr);
             const orig = bucket.origAttrs.get(snap.attr);
@@ -1133,14 +1149,7 @@ export function InspectorProvider({
             edit: {
               line,
               column,
-              ops: [
-                {
-                  kind: 'set-attr-asset',
-                  attr,
-                  assetPath: op.assetPath,
-                  previewUrl: op.previewUrl,
-                },
-              ],
+              ops: [op.write],
             },
             onSuccess: (b) => {
               if (b.attrOps.get(attr)?.seq !== op.seq) {
@@ -1441,7 +1450,7 @@ export function InspectorProvider({
         if (style[key] !== v) style[key] = v;
       }
       for (const [attr, op] of bucket.attrOps) {
-        if (el.getAttribute(attr) !== op.previewUrl) el.setAttribute(attr, op.previewUrl);
+        if (el.getAttribute(attr) !== op.previewUrl) setAttrPreview(el, attr, op.previewUrl);
       }
       if (bucket.removed && !el.hasAttribute(REMOVED_ATTR)) el.setAttribute(REMOVED_ATTR, '');
     };

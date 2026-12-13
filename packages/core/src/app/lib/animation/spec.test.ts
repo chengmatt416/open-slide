@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { animate, parseAnimations, serializeAnimations } from './spec';
+import { animate, parseAnimations, serializeAnimations, specToStep } from './spec';
 
 describe('parseAnimations', () => {
   it('reads effects with options and skips what it does not know', () => {
@@ -50,5 +50,13 @@ describe('parseAnimations', () => {
     expect(parsed[0].direction).toBe('right');
     expect(parsed[2]).toMatchObject({ scale: 1.5, easing: 'cubic-bezier(0.2, 0, 0, 1)' });
     expect(serializeAnimations([])).toBe('');
+  });
+
+  it('writes back only what differs from the defaults', () => {
+    const source = 'fly-out to=left trigger=after duration=900 easing=back; wipe; grow scale=1.25';
+    const steps = parseAnimations(source).map(specToStep);
+    expect(serializeAnimations(steps)).toBe(
+      'fly-out to=left trigger=after duration=900 easing=back; wipe; grow',
+    );
   });
 });

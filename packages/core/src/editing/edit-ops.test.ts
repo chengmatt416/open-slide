@@ -1211,3 +1211,38 @@ describe('applyEdit / remove-element', () => {
     expect(r.source).toBe('export default [() => (\n  null\n)];\n');
   });
 });
+
+describe('applyEdit / set-animate', () => {
+  const at = (tag: string) => ['export default [() => (', tag, ')];', ''].join('\n');
+  const run = (src: string, value: string | null) =>
+    applyEdit(src, 2, 0, [{ kind: 'set-animate', value }]);
+
+  it('adds, replaces and removes data-animate', () => {
+    const added = run(at('<h1 className="t">Hi</h1>'), 'fly-in from=left');
+    if (!added.ok) throw new Error(added.error);
+    expect(added.source).toContain('<h1 className="t" data-animate="fly-in from=left">Hi</h1>');
+
+    const replaced = run(added.source, 'fade; pulse trigger=after');
+    if (!replaced.ok) throw new Error(replaced.error);
+    expect(replaced.source).toContain(
+      '<h1 className="t" data-animate="fade; pulse trigger=after">',
+    );
+
+    const removed = run(replaced.source, null);
+    if (!removed.ok) throw new Error(removed.error);
+    expect(removed.source).toContain('<h1 className="t">Hi</h1>');
+  });
+
+  it('lands after a spread so it overrides animate()', () => {
+    const r = run(at("<p {...animate('fade')}>Hi</p>"), 'zoom');
+    if (!r.ok) throw new Error(r.error);
+    expect(r.source).toContain(`<p {...animate('fade')} data-animate="zoom">`);
+    const removed = run(at("<p {...animate('fade')}>Hi</p>"), null);
+    expect(removed).toMatchObject({ ok: false, error: 'animation is set in code' });
+  });
+
+  it('rejects values that could break out of the attribute', () => {
+    expect(run(at('<p>Hi</p>'), 'fade" onClick="x')).toMatchObject({ ok: false });
+    expect(run(at('<p>Hi</p>'), 'fade}{x')).toMatchObject({ ok: false });
+  });
+});

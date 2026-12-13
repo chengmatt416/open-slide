@@ -221,7 +221,8 @@ export function defaultSpec(effect: AnimationEffect): AnimationSpec {
   };
 }
 
-function directionsOf(effect: AnimationEffect) {
+/** Directions an effect accepts, its default first. */
+export function directionsOf(effect: AnimationEffect): readonly AnimationDirection[] {
   const base = (EXIT_OF as Record<string, EntranceEffect>)[effect] ?? effect;
   return EFFECTS[base as AnimationEffect].directions ?? [];
 }
@@ -334,4 +335,31 @@ export function serializeAnimations(steps: readonly AnimationStep[]): string {
  */
 export function animate(...steps: AnimationStep[]): { 'data-animate': string } {
   return { 'data-animate': serializeAnimations(steps) };
+}
+
+export const EFFECTS_BY_KIND = (['entrance', 'emphasis', 'exit', 'motion'] as const).map(
+  (kind) => ({
+    kind,
+    effects: (Object.keys(EFFECTS) as AnimationEffect[]).filter((e) => EFFECTS[e].kind === kind),
+  }),
+);
+
+const EASING_NAMES = Object.fromEntries(Object.entries(EASINGS).map(([name, css]) => [css, name]));
+
+/** The options that differ from the effect's defaults, for writing back. */
+export function specToStep(spec: AnimationSpec): AnimationStep {
+  const base = defaultSpec(spec.effect);
+  const step: { effect: AnimationEffect } & AnimateOptions = { effect: spec.effect };
+  if (spec.trigger !== 'click') step.trigger = spec.trigger;
+  if (spec.direction && spec.direction !== base.direction) step.from = spec.direction;
+  if (spec.duration !== base.duration) step.duration = spec.duration;
+  if (spec.delay) step.delay = spec.delay;
+  if (spec.easing !== base.easing) step.easing = EASING_NAMES[spec.easing] ?? spec.easing;
+  if (spec.order !== undefined) step.order = spec.order;
+  if (spec.repeat !== 1) step.repeat = spec.repeat;
+  if (spec.x) step.x = spec.x;
+  if (spec.y) step.y = spec.y;
+  if (spec.scale !== base.scale) step.scale = spec.scale;
+  if (spec.color && spec.color !== base.color) step.color = spec.color;
+  return step;
 }

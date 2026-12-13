@@ -57,6 +57,7 @@ import { useAgentSocketConnected } from '@/lib/use-agent-socket';
 import { format, useLocale } from '@/lib/use-locale';
 import { cn, round2 } from '@/lib/utils';
 import type { Locale } from '../../../locale/types';
+import { AnimationSection } from './animation-section';
 import { ArrangeSections } from './arrange-panel';
 import { AssetPickerDialog } from './asset-picker-dialog';
 import { type SelectedTarget, useInspector } from './inspector-provider';
@@ -564,6 +565,7 @@ export function InspectorPanel({
                     </PropertyRow>
                   )}
                 </Section>
+                <AnimationSection anchor={selected.anchor} apply={apply} />
               </>
             )}
           </>

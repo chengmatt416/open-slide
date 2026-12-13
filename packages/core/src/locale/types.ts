@@ -1,4 +1,5 @@
 import type { AgentEffort, AgentPermissionMode } from '../agent/types.ts';
+import type { AnimationDirection, AnimationEffect } from '../app/lib/animation/spec.ts';
 
 export type Plural = { one: string; other: string };
 
@@ -254,6 +255,30 @@ export type Locale = {
     pageStepsCount: Plural;
     pageNone: string;
     transitionKinds: Record<'fade' | 'slide' | 'zoom' | 'wipe' | 'morph' | 'custom', string>;
+    animationSection: string;
+    animationPreview: string;
+    animationAdd: string;
+    animationRemove: string;
+    animationEarlier: string;
+    animationLater: string;
+    animationEffect: string;
+    animationStart: string;
+    animationDirection: string;
+    animationDuration: string;
+    animationDelay: string;
+    animationRepeat: string;
+    animationScale: string;
+    animationX: string;
+    animationY: string;
+    animationInCode: string;
+    animationOnOpen: string;
+    animationClick: string;
+    pageAnimations: string;
+    pageAnimationsHint: string;
+    animationKinds: Record<'entrance' | 'emphasis' | 'exit' | 'motion', string>;
+    animationTriggers: Record<'click' | 'with' | 'after', string>;
+    animationDirections: Record<AnimationDirection, string>;
+    animationEffects: Record<AnimationEffect, string>;
     selectionCount: string;
     positionLabel: string;
     positionX: string;

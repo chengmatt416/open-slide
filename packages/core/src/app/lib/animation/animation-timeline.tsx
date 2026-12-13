@@ -1,45 +1,11 @@
 import { useLayoutEffect, useRef } from 'react';
 import type { StepController, StepHostContextValue } from '../step-context';
 import { usePrefersReducedMotion } from '../use-prefers-reduced-motion';
-import { motionFor, type Offscreen } from './keyframes';
+import { paint, playGroup, unpaint } from './play';
 import { parseAnimations } from './spec';
-import {
-  applyEntry,
-  buildTimeline,
-  clickCount,
-  settledGroups,
-  stateAt,
-  type TargetState,
-  type Timeline,
-} from './timeline';
+import { buildTimeline, clickCount, settledGroups, stateAt, type Timeline } from './timeline';
 
 const ATTR = 'data-animate';
-const OFFSCREEN_MARGIN = 40;
-
-function paint(el: HTMLElement, state: TargetState) {
-  el.style.visibility = state.visible ? '' : 'hidden';
-  el.style.translate = state.x || state.y ? `${state.x}px ${state.y}px` : '';
-  el.style.scale = state.scale === 1 ? '' : `${state.scale}`;
-}
-
-function unpaint(el: HTMLElement) {
-  el.style.visibility = '';
-  el.style.translate = '';
-  el.style.scale = '';
-}
-
-function offscreen(root: HTMLElement, el: HTMLElement): Offscreen {
-  const page = root.getBoundingClientRect();
-  const box = el.getBoundingClientRect();
-  const ratio = root.offsetWidth ? page.width / root.offsetWidth : 1;
-  const local = (n: number) => n / (ratio || 1) + OFFSCREEN_MARGIN;
-  return {
-    left: local(box.right - page.left),
-    right: local(page.right - box.left),
-    top: local(box.bottom - page.top),
-    bottom: local(page.bottom - box.top),
-  };
-}
 
 class PageAnimator {
   timeline: Timeline<HTMLElement> = buildTimeline<HTMLElement>([]);
@@ -91,37 +57,7 @@ class PageAnimator {
       this.settle(Math.min(group + 1, this.timeline.groups));
       return;
     }
-    const states = stateAt(this.timeline, group);
-    for (const entry of this.timeline.entries) {
-      if (entry.group !== group) continue;
-      const el = entry.target;
-      const state = states.get(el) as TargetState;
-      const base = { ...state };
-      applyEntry(state, entry.spec);
-      const after = { ...state };
-      if (entry.spec.kind !== 'exit') paint(el, after);
-      if (typeof el.animate !== 'function') {
-        paint(el, after);
-        continue;
-      }
-      const { keyframes, options } = motionFor(
-        entry.spec,
-        base,
-        offscreen(this.root, el),
-        entry.start,
-      );
-      const animation = el.animate(keyframes, options);
-      this.running.add(animation);
-      animation.finished
-        .then(() => {
-          if (!this.running.delete(animation)) return;
-          if (entry.spec.kind === 'exit') {
-            paint(el, after);
-            animation.cancel();
-          }
-        })
-        .catch(() => {});
-    }
+    playGroup(this.root, this.timeline, group, this.running);
   }
 
   /** Plays the next click; false when every click has played. */
