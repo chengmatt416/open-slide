@@ -1,6 +1,8 @@
 import buildManifest from 'virtual:open-slide/folders';
 import { useCallback, useEffect, useState } from 'react';
+import { editable } from './runtime';
 import type { Folder, FolderIcon, FoldersManifest } from './sdk';
+import { onServerEvent } from './server-events';
 
 const EMPTY: FoldersManifest = { folders: [], assignments: {} };
 
@@ -9,7 +11,7 @@ async function getManifest(): Promise<FoldersManifest> {
   // edits made in the sidebar reflect immediately. In a static build there
   // is no server, so fall back to the bundled snapshot from the virtual
   // module (populated at build time from slides/.folders.json).
-  if (import.meta.env.DEV) {
+  if (editable) {
     const res = await fetch('/__folders');
     if (!res.ok) throw new Error(`GET /__folders ${res.status}`);
     const raw = (await res.json()) as Partial<FoldersManifest>;
@@ -144,14 +146,9 @@ export function useFolders(): UseFoldersResult {
   }, []);
 
   useEffect(() => {
-    if (!import.meta.hot) return;
-    const handler = () => {
+    return onServerEvent('open-slide:files-changed', () => {
       refresh().catch(() => {});
-    };
-    import.meta.hot.on('open-slide:files-changed', handler);
-    return () => {
-      import.meta.hot?.off('open-slide:files-changed', handler);
-    };
+    });
   }, [refresh]);
 
   const create = useCallback(

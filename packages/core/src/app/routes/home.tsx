@@ -32,6 +32,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { useAgentStatus, useCreateDeck } from '@/lib/agent/use-agent';
+import { editable } from '@/lib/runtime';
 import { format, useLocale } from '@/lib/use-locale';
 import { cn, pad2 } from '@/lib/utils';
 import { ProviderLogo } from '../components/agent/provider-logo';
@@ -197,7 +198,7 @@ export function Home() {
           <div className="ml-auto flex w-full items-center gap-2 md:w-auto">
             <SortControl value={sortKey} onChange={setSortKey} />
             <SearchInput value={query} onChange={setQuery} />
-            {import.meta.env.DEV && <NewDeckButton />}
+            {editable && <NewDeckButton />}
           </div>
         </div>
       </header>
@@ -585,7 +586,7 @@ function SlideCard({
           )}
         </div>
 
-        {import.meta.env.DEV && (
+        {editable && (
           <div className="absolute right-2 top-2 z-20">
             <DropdownMenu>
               <DropdownMenuTrigger

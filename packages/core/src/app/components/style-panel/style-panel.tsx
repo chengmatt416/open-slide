@@ -7,6 +7,7 @@ import {
   Section,
 } from '@/components/panel/panel-fields';
 import { PanelShell } from '@/components/panel/panel-shell';
+import { editable } from '@/lib/runtime';
 import { useLocale } from '@/lib/use-locale';
 import { cn } from '@/lib/utils';
 import { Button } from '../ui/button';
@@ -197,7 +198,7 @@ export function DesignToggleButton({
   onToggle: () => void;
 }) {
   const t = useLocale();
-  if (import.meta.env.PROD) return null;
+  if (!editable) return null;
   return (
     <Button
       size="sm"

@@ -32,6 +32,7 @@ import {
 } from '@/lib/inspector/pick-target';
 import { canTransform, readCanvas, readFrame } from '@/lib/inspector/visual-dom';
 import { IS_APPLE } from '@/lib/keys';
+import { editable } from '@/lib/runtime';
 import { useLocale } from '@/lib/use-locale';
 import { useInspector } from './inspector-provider';
 
@@ -56,7 +57,7 @@ export function CanvasContextMenu({ children }: { children: ReactElement }) {
   } = useInspector();
   const { inspector: t } = useLocale();
   const [open, setOpen] = useState(false);
-  const enabled = import.meta.env.DEV && active && !inlineEdit;
+  const enabled = editable && active && !inlineEdit;
 
   // Right-clicking an element outside the selection selects it first, so the
   // menu always acts on what is under the pointer.

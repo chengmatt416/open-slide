@@ -84,6 +84,8 @@ import {
   isTypingTarget,
 } from '@/lib/keys';
 import { readLastHomeLocation } from '@/lib/last-home-location';
+import { editable } from '@/lib/runtime';
+import { sendServerEvent } from '@/lib/server-events';
 import { useClickPageNavigation } from '@/lib/use-click-page-navigation';
 import { useDocumentTitle } from '@/lib/use-document-title';
 import { useIsMobile } from '@/lib/use-is-mobile';
@@ -265,9 +267,8 @@ export function Slide() {
   const view = searchParams.get('view') === 'assets' ? 'assets' : 'slides';
 
   useEffect(() => {
-    if (!import.meta.hot) return;
     if (!slideId || !slide || pageCount === 0) return;
-    import.meta.hot.send('open-slide:current', {
+    sendServerEvent('open-slide:current', {
       slideId,
       pageIndex: index,
       totalPages: pageCount,
@@ -444,7 +445,7 @@ export function Slide() {
 
   const thumbnailActions = useMemo<ThumbnailActions | undefined>(
     () =>
-      import.meta.env.DEV
+      editable
         ? {
             onAdd: addPage,
             onDuplicate: duplicatePage,
@@ -497,7 +498,7 @@ export function Slide() {
       } else if (e.key === 'p' || e.key === 'P') {
         if (slideId) openPresenterWindow(slideId);
         present('window');
-      } else if (import.meta.env.DEV && (e.key === 'd' || e.key === 'D')) {
+      } else if (editable && (e.key === 'd' || e.key === 'D')) {
         setDesignOpen((v) => !v);
       } else if (import.meta.env.DEV && (e.key === 'a' || e.key === 'A')) {
         toggleAgent();
@@ -791,7 +792,7 @@ export function Slide() {
                   <ChevronLeft className="size-4" />
                 </button>
               )}
-              {import.meta.env.DEV && (
+              {editable && (
                 <Tabs
                   value={view}
                   onValueChange={(next) => {
@@ -899,7 +900,7 @@ export function Slide() {
                     )}
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="end" className="min-w-[200px]">
-                    {narrowToolbar && import.meta.env.DEV && (
+                    {narrowToolbar && editable && (
                       <EditorMenuItems
                         designOpen={designOpen}
                         onDesignToggle={() => setDesignOpen((v) => !v)}
@@ -1015,7 +1016,7 @@ export function Slide() {
                       design={slide.design}
                       current={index}
                       onSelect={goTo}
-                      onReorder={import.meta.env.DEV ? reorderPage : undefined}
+                      onReorder={editable ? reorderPage : undefined}
                       actions={thumbnailActions}
                       moduleTransition={slide.transition}
                       onOverview={openOverview}
@@ -1048,7 +1049,7 @@ export function Slide() {
                       <InspectOverlay />
                       <InlineEditLayer />
                       <SaveBar />
-                      {import.meta.env.DEV && <CommentLayer />}
+                      {editable && <CommentLayer />}
                       {agentActivity && <AgentPresence activity={agentActivity} revision={pages} />}
                     </main>
                   </CanvasContextMenu>
@@ -1093,7 +1094,7 @@ export function Slide() {
                     }
                   />
                 </div>
-                {import.meta.env.DEV && (
+                {editable && (
                   <NotesDrawer
                     slideId={slideId}
                     index={index}
@@ -1267,7 +1268,6 @@ function SlideAgentDock({
 function SelectionReporter() {
   const { selected } = useInspector();
   useEffect(() => {
-    if (!import.meta.hot) return;
     const selection = selected
       ? {
           line: selected.line,
@@ -1276,7 +1276,7 @@ function SelectionReporter() {
           text: (selected.anchor.textContent ?? '').replace(/\s+/g, ' ').trim().slice(0, 120),
         }
       : null;
-    import.meta.hot.send('open-slide:current', { selection });
+    sendServerEvent('open-slide:current', { selection });
   }, [selected]);
   return null;
 }
@@ -1408,7 +1408,7 @@ function InlineTitleEditor({
     );
   }
 
-  if (!import.meta.env.DEV) {
+  if (!editable) {
     return (
       <div className="flex min-w-0 items-baseline justify-center">
         <h1 className="truncate font-heading text-[13.5px] font-semibold tracking-[-0.01em]">

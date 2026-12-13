@@ -1,17 +1,14 @@
 import { useEffect, useState } from 'react';
+import { onServerEvent } from './server-events';
 
 export function useAgentSocketConnected() {
   const [connected, setConnected] = useState(true);
   useEffect(() => {
-    const hot = import.meta.hot;
-    if (!hot) return;
-    const onConnect = () => setConnected(true);
-    const onDisconnect = () => setConnected(false);
-    hot.on('vite:ws:connect', onConnect);
-    hot.on('vite:ws:disconnect', onDisconnect);
+    const offConnect = onServerEvent('connect', () => setConnected(true));
+    const offDisconnect = onServerEvent('disconnect', () => setConnected(false));
     return () => {
-      hot.off('vite:ws:connect', onConnect);
-      hot.off('vite:ws:disconnect', onDisconnect);
+      offConnect();
+      offDisconnect();
     };
   }, []);
   return connected;

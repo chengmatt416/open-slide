@@ -4,6 +4,7 @@ import { toast } from 'sonner';
 import logo from '@/assets/open-slide.svg';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { haptic } from '@/lib/desktop';
+import { editable } from '@/lib/runtime';
 import type { Folder, FolderIcon } from '@/lib/sdk';
 import { format, useLocale } from '@/lib/use-locale';
 import { cn } from '@/lib/utils';
@@ -175,7 +176,7 @@ export function Sidebar({
           onSelect={() => onSelect(THEMES_ID)}
           onDropSlide={() => {}}
         />
-        {import.meta.env.DEV && (
+        {editable && (
           <FolderItem
             row={{ kind: 'assets' }}
             count={assetsCount}
@@ -188,7 +189,7 @@ export function Sidebar({
 
       <div className="mt-5 flex h-6 items-center justify-between pr-2.5 pl-4 pb-0.5">
         <span className="eyebrow">{t.home.folders}</span>
-        {import.meta.env.DEV && (
+        {editable && (
           <button
             type="button"
             onClick={startCreating}
@@ -230,9 +231,9 @@ export function Sidebar({
                   'after:absolute after:inset-x-2 after:-bottom-px after:h-[2px] after:rounded-full after:bg-brand',
                 dragId === folder.id && 'opacity-50',
               )}
-              draggable={import.meta.env.DEV}
+              draggable={editable}
               onDragStart={(e) => {
-                if (!import.meta.env.DEV) return;
+                if (!editable) return;
                 e.dataTransfer.setData(FOLDER_DND_MIME, folder.id);
                 e.dataTransfer.effectAllowed = 'move';
                 setDragId(folder.id);
@@ -288,7 +289,7 @@ export function Sidebar({
           );
         })}
 
-        {import.meta.env.DEV && creating && (
+        {editable && creating && (
           <div
             data-folder-create
             className="mt-1 flex items-center gap-2.5 rounded-[5px] border border-dashed border-foreground/30 bg-card px-2 py-[5px]"

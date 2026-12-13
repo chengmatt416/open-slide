@@ -16,6 +16,7 @@ import {
 } from '@/lib/inspector/text-selection';
 import type { EditOp } from '@/lib/inspector/use-editor';
 import { isTypingTarget } from '@/lib/keys';
+import { editable } from '@/lib/runtime';
 import { useLocale } from '@/lib/use-locale';
 import { cn } from '@/lib/utils';
 import { type InlineEditTarget, readEditableText, useInspector } from './inspector-provider';
@@ -124,7 +125,7 @@ export function InlineEditLayer() {
     };
   }, [inlineEdit, stopInlineEdit]);
 
-  if (import.meta.env.PROD) return null;
+  if (!editable) return null;
   return (
     <div ref={layerRef} data-inspector-ui className="pointer-events-none absolute inset-0 z-30">
       {inlineEdit && (

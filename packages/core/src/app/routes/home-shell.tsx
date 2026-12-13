@@ -13,6 +13,7 @@ import {
 import { GLOBAL_ASSET_SCOPE, useAssets } from '@/lib/assets';
 import { useFolders } from '@/lib/folders';
 import { rememberHomeLocation } from '@/lib/last-home-location';
+import { editable } from '@/lib/runtime';
 import { format, useLocale } from '@/lib/use-locale';
 import { cn, pad2 } from '@/lib/utils';
 import { CommandMenuTrigger } from '../components/command/command-menu';
@@ -222,7 +223,7 @@ export function HomeShell() {
                     <span className="flex-1 truncate">{t.home.themes}</span>
                     <span className="folio">{pad2(themeRegistry.length)}</span>
                   </DropdownMenuItem>
-                  {import.meta.env.DEV && (
+                  {editable && (
                     <DropdownMenuItem
                       onClick={() => selectFolder(ASSETS_ID)}
                       className={cn(selectedId === ASSETS_ID && 'bg-muted text-foreground')}

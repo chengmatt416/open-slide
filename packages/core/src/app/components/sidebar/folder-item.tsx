@@ -17,6 +17,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { haptic } from '@/lib/desktop';
+import { editable } from '@/lib/runtime';
 import type { Folder, FolderIcon } from '@/lib/sdk';
 import { useLocale } from '@/lib/use-locale';
 import { cn, pad2 } from '@/lib/utils';
@@ -197,7 +198,7 @@ export function FolderItem({
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}
     >
-      {row.kind === 'folder' && import.meta.env.DEV ? (
+      {row.kind === 'folder' && editable ? (
         <Popover>
           <PopoverTrigger
             render={
@@ -256,14 +257,14 @@ export function FolderItem({
         className={cn(
           'folio ml-auto shrink-0 transition-opacity',
           row.kind === 'folder' &&
-            import.meta.env.DEV &&
+            editable &&
             'group-hover:opacity-0 group-has-[[aria-expanded=true]]:opacity-0',
         )}
       >
         {pad2(count)}
       </span>
 
-      {row.kind === 'folder' && import.meta.env.DEV && (
+      {row.kind === 'folder' && editable && (
         <DropdownMenu>
           <DropdownMenuTrigger
             render={

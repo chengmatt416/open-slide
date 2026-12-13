@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
+import { editable } from './runtime';
+import { onServerEvent } from './server-events';
 import { changedSlideIds } from './slides';
 
 export const GLOBAL_ASSET_SCOPE = '@global';
@@ -205,7 +207,7 @@ export type UseAssetsResult = {
 const NOOP_RESULT = { ok: false, status: 0 } as const;
 
 export function useAssets(slideId: string): UseAssetsResult {
-  const available = import.meta.env.DEV;
+  const available = editable;
   const [assets, setAssets] = useState<AssetEntry[]>([]);
   const [loading, setLoading] = useState(available);
 
@@ -235,8 +237,9 @@ export function useAssets(slideId: string): UseAssetsResult {
   }, [slideId]);
 
   useEffect(() => {
-    if (!available || !import.meta.hot) return;
-    const assetHandler = (data: { slideId?: string } | undefined) => {
+    if (!available) return;
+    const assetHandler = (raw: unknown) => {
+      const data = raw as { slideId?: string } | undefined;
       if (!data || data.slideId === slideId) {
         refresh().catch(() => {});
       }
@@ -247,11 +250,11 @@ export function useAssets(slideId: string): UseAssetsResult {
         refresh().catch(() => {});
       }
     };
-    import.meta.hot.on('open-slide:assets-changed', assetHandler);
-    import.meta.hot.on('open-slide:slide-changed', slideHandler);
+    const offAssets = onServerEvent('open-slide:assets-changed', assetHandler);
+    const offSlides = onServerEvent('open-slide:slide-changed', slideHandler);
     return () => {
-      import.meta.hot?.off('open-slide:assets-changed', assetHandler);
-      import.meta.hot?.off('open-slide:slide-changed', slideHandler);
+      offAssets();
+      offSlides();
     };
   }, [slideId, refresh]);
 

@@ -53,6 +53,7 @@ import { findSlideSource } from '@/lib/inspector/fiber';
 import { hasOnlyInlineTextChildren } from '@/lib/inspector/inline-text';
 import { styleContext } from '@/lib/inspector/text-selection';
 import type { EditOp } from '@/lib/inspector/use-editor';
+import { onServerEvent } from '@/lib/server-events';
 import { useAgentSocketConnected } from '@/lib/use-agent-socket';
 import { format, useLocale } from '@/lib/use-locale';
 import { cn, round2 } from '@/lib/utils';
@@ -1215,12 +1216,7 @@ function parseLetterSpacing(value: string): number {
 function useReloadCounter(): number {
   const [n, setN] = useState(0);
   useEffect(() => {
-    if (!import.meta.hot) return;
-    const handler = () => setN((x) => x + 1);
-    import.meta.hot.on('vite:afterUpdate', handler);
-    return () => {
-      import.meta.hot?.off('vite:afterUpdate', handler);
-    };
+    return onServerEvent('updated', () => setN((x) => x + 1));
   }, []);
   return n;
 }

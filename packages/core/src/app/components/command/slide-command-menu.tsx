@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { openHomeInHost } from '@/lib/desktop';
+import { editable } from '@/lib/runtime';
 import { format, useLocale } from '@/lib/use-locale';
 import { type CommandGroupSpec, CommandMenu, type CommandSpec } from './command-menu';
 
@@ -117,7 +118,7 @@ export function SlideCommandMenu({
         run: handlers.onOverview,
       },
     ];
-    if (import.meta.env.DEV) {
+    if (editable) {
       deck.push({
         id: 'design-panel',
         label: t.commandMenu.designPanel,

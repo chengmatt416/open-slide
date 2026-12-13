@@ -1,6 +1,7 @@
 import config from 'virtual:open-slide/config';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { SlideModule } from './sdk';
+import { onServerEvent } from './server-events';
 import { describeLoadError, type SlideErrorInfo } from './slide-errors';
 import { loadSlide, slideChangeIncludes } from './slides';
 
@@ -42,19 +43,17 @@ export function useSlideModule(slideId: string) {
   }, [reload]);
 
   useEffect(() => {
-    if (!import.meta.hot) return;
     let cancelled = false;
-    const handler = (data: unknown) => {
+    const off = onServerEvent('open-slide:slide-changed', (data) => {
       if (slideChangeIncludes(data, slideId)) {
         queueMicrotask(() => {
           if (!cancelled) reload(false);
         });
       }
-    };
-    import.meta.hot.on('open-slide:slide-changed', handler);
+    });
     return () => {
       cancelled = true;
-      import.meta.hot?.off('open-slide:slide-changed', handler);
+      off();
     };
   }, [slideId, reload]);
 

@@ -11,6 +11,7 @@ import {
 } from 'react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
+import { editable } from '@/lib/runtime';
 import { cn } from '@/lib/utils';
 import { useSlidePageIndex } from '../lib/page-context';
 import type { Page } from '../lib/sdk';
@@ -191,7 +192,7 @@ export function SlideErrorScreen({
 }) {
   const t = useLocale();
   const title = useErrorTitle(info);
-  const fixable = import.meta.env.DEV && info.kind !== 'missing';
+  const fixable = editable && info.kind !== 'missing';
   return (
     <div className={cn('flex flex-col', className)} data-osd-slide-error={info.kind}>
       <span className="eyebrow text-destructive/80">{t.common.loadFailed}</span>
@@ -255,7 +256,7 @@ export function SlideErrorBanner({
               className={cn('size-3.5 motion-safe:transition-transform', open && 'rotate-180')}
             />
           </Button>
-          {import.meta.env.DEV && (
+          {editable && (
             <CopyFixPromptButton
               info={info}
               slideId={slideId}

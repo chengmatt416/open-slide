@@ -35,6 +35,7 @@ import { useStructureEditor } from '@/lib/inspector/use-structure-editor';
 import { useVisualEditor, type VisualEdit } from '@/lib/inspector/use-visual-editor';
 import { independentTargets } from '@/lib/inspector/visual-dom';
 import { isShortcutControlTarget, isTypingTarget } from '@/lib/keys';
+import { editable } from '@/lib/runtime';
 import { textDiff } from '@/lib/text-diff';
 import { createSaveQueue, createWriteLedger, trackWrite, useUnsavedSource } from '@/lib/unsaved';
 import { format, plural, useLocale } from '@/lib/use-locale';
@@ -507,7 +508,7 @@ export function InspectorProvider({
   onPanelOpen?: () => void;
   children: ReactNode;
 }) {
-  const [mode, setModeState] = useState<InspectorMode>(import.meta.env.DEV ? 'edit' : 'preview');
+  const [mode, setModeState] = useState<InspectorMode>(editable ? 'edit' : 'preview');
   const active = mode === 'edit';
   const commentMode = mode === 'comment';
   // Where Esc / toggling the comment tool off returns the user to.
@@ -1635,7 +1636,7 @@ export function InspectorProvider({
   }, []);
 
   useEffect(() => {
-    if (import.meta.env.PROD) return;
+    if (!editable) return;
     const onKey = (e: KeyboardEvent) => {
       if (
         e.defaultPrevented ||
@@ -1908,7 +1909,7 @@ function parsePercent(s: string, fallback: number): number {
 export function InspectModeSwitcher() {
   const t = useLocale();
   const { mode, setMode, comments } = useInspector();
-  if (import.meta.env.PROD) return null;
+  if (!editable) return null;
   const items: { value: InspectorMode; label: string; shortcut: string; icon: ReactNode }[] = [
     { value: 'preview', label: t.inspector.previewMode, shortcut: 'V', icon: <Eye /> },
     { value: 'edit', label: t.inspector.editMode, shortcut: 'E', icon: <Pencil /> },
@@ -1971,7 +1972,7 @@ export function InspectModeSwitcher() {
 export function InspectPanelButton() {
   const t = useLocale();
   const { active, panelOpen, panelHidden, togglePanel } = useInspector();
-  if (import.meta.env.PROD) return null;
+  if (!editable) return null;
   const pressed = active && panelOpen && !panelHidden;
   return (
     <Button

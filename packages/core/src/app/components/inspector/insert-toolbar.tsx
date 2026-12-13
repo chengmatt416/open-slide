@@ -13,6 +13,7 @@ import {
 import { TooltipTrigger } from '@/components/ui/tooltip';
 import type { ShapeKind } from '@/lib/inspector/element-templates';
 import { hasModifier, isShortcutControlTarget, isTypingTarget } from '@/lib/keys';
+import { editable } from '@/lib/runtime';
 import { useLocale } from '@/lib/use-locale';
 import { cn } from '@/lib/utils';
 import { AssetPickerDialog } from './asset-picker-dialog';
@@ -25,7 +26,7 @@ export function InsertToolbar() {
   const { insertText, insertShape } = structure;
 
   useEffect(() => {
-    if (import.meta.env.PROD || !active || committing || inlineEdit) return;
+    if (!editable || !active || committing || inlineEdit) return;
     const onKey = (event: KeyboardEvent) => {
       if (
         event.defaultPrevented ||
@@ -47,7 +48,7 @@ export function InsertToolbar() {
     return () => window.removeEventListener('keydown', onKey);
   }, [active, committing, inlineEdit, insertText, insertShape]);
 
-  if (import.meta.env.PROD || !active) return null;
+  if (!editable || !active) return null;
 
   const shapes: { kind: ShapeKind; label: string; icon: typeof Square; shortcut?: string }[] = [
     { kind: 'rect', label: t.shapeRectangle, icon: Square, shortcut: 'R' },

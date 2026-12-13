@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { onServerEvent } from '../server-events';
 
 export type CommentRect = { x: number; y: number; w: number; h: number };
 
@@ -91,12 +92,7 @@ export function useComments(slideId: string) {
   }, [refetch]);
 
   useEffect(() => {
-    if (!import.meta.hot) return;
-    const handler = () => refetch();
-    import.meta.hot.on('vite:afterUpdate', handler);
-    return () => {
-      import.meta.hot?.off('vite:afterUpdate', handler);
-    };
+    return onServerEvent('updated', () => refetch());
   }, [refetch]);
 
   return { comments, error, add, update, remove };

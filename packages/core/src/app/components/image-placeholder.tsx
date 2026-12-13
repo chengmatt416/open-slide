@@ -1,6 +1,7 @@
 import { type CSSProperties, type HTMLAttributes, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { uploadWithAutoRename } from '@/lib/assets';
+import { editable } from '@/lib/runtime';
 import { useLocale } from '@/lib/use-locale';
 import { dragHasFiles } from '../lib/dom';
 
@@ -26,7 +27,7 @@ export function ImagePlaceholder({
   const dragDepth = useRef(0);
   const t = useLocale();
 
-  const dndProps = import.meta.env.DEV
+  const dndProps = editable
     ? {
         onDragEnter: (e: React.DragEvent<HTMLDivElement>) => {
           if (uploading || !dragHasFiles(e)) return;
@@ -144,7 +145,7 @@ export function ImagePlaceholder({
           </span>
         )}
       </div>
-      {import.meta.env.DEV && (dragActive || uploading) && (
+      {editable && (dragActive || uploading) && (
         <DropOverlay
           label={uploading ? t.imagePlaceholder.uploading : t.imagePlaceholder.dropOverlay}
         />
