@@ -13,14 +13,16 @@ export async function importDeckArchive(archive: Blob, fileName: string): Promis
   return body.slideId;
 }
 
-// PowerPoint files are converted in the browser, where DOMParser is available,
-// and sent on as a deck folder.
+// PowerPoint and PDF files are converted in the browser, which has the DOM and
+// canvas APIs the converters need, and sent on as a deck folder.
 export async function importDeckFile(file: File): Promise<string> {
-  if (/\.pptx$/i.test(file.name)) {
-    const { importPptx } = await import('./import-pptx');
-    const title = file.name.replace(/\.pptx$/i, '');
-    const deck = await importPptx(new Uint8Array(await file.arrayBuffer()));
-    return importDeckArchive(deck.archive(title, title), file.name);
-  }
-  return importDeckArchive(file, file.name);
+  const kind = file.name.match(/\.(pptx|pdf)$/i)?.[1].toLowerCase();
+  if (!kind) return importDeckArchive(file, file.name);
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const deck =
+    kind === 'pdf'
+      ? await (await import('./import-pdf')).importPdf(bytes)
+      : await (await import('./import-pptx')).importPptx(bytes);
+  const title = file.name.slice(0, -kind.length - 1);
+  return importDeckArchive(deck.archive(title, title), file.name);
 }

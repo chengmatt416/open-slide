@@ -75,7 +75,7 @@ export const en: Locale = {
     createSlideHintPrefix: 'Run ',
     createSlideHintSuffix: ' in your agent to scaffold one.',
     importDeck: 'Import',
-    importDeckHint: 'Import a zipped deck folder or a PowerPoint file',
+    importDeckHint: 'Import a zipped deck folder, a PowerPoint file or a PDF',
     importingDeck: 'Importing…',
     importDeckFailed: 'Could not import the deck',
     folderEmptyTitle: '{name} is empty',

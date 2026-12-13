@@ -393,7 +393,7 @@ function ImportDeckButton() {
       <input
         ref={inputRef}
         type="file"
-        accept=".zip,application/zip,.pptx"
+        accept=".zip,application/zip,.pptx,.pdf,application/pdf"
         hidden
         onChange={(e) => {
           const file = e.target.files?.[0];
