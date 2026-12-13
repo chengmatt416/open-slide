@@ -627,6 +627,9 @@ export const zhTW: Locale = {
     audience: '觀眾連結',
     copy: '複製連結',
     copyHint: '請選取連結並手動複製。',
+    scan: '掃碼加入',
+    showQr: '在投影畫面顯示觀眾 QR Code',
+    hideQr: '隱藏投影 QR Code',
     local:
       '此網址只能在這台電腦使用。請在可信任的網路中執行 open-slide dev --host，讓手機可以加入。',
     openCount: '{count} 則未回答',

@@ -664,6 +664,9 @@ export type Locale = {
     audience: string;
     copy: string;
     copyHint: string;
+    scan: string;
+    showQr: string;
+    hideQr: string;
     local: string;
     /** template: "{count} open" */
     openCount: string;

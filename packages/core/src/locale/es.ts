@@ -637,6 +637,9 @@ export const es: Locale = {
     audience: 'Enlace para el público',
     copy: 'Copiar enlace',
     copyHint: 'Selecciona el enlace para copiarlo.',
+    scan: 'Escanea y únete',
+    showQr: 'Mostrar QR al público',
+    hideQr: 'Ocultar QR',
     local:
       'Esta dirección solo funciona en este equipo. Ejecuta open-slide dev --host en una red de confianza para que los móviles puedan unirse.',
     openCount: '{count} sin responder',

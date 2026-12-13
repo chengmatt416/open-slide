@@ -638,6 +638,9 @@ export const ja: Locale = {
     audience: '聴衆用リンク',
     copy: 'リンクをコピー',
     copyHint: 'リンクを選択してコピーしてください。',
+    scan: 'スキャンして参加',
+    showQr: '投影画面に QR コードを表示',
+    hideQr: 'QR コードを隠す',
     local:
       'このアドレスはこのコンピューターでのみ使えます。スマホから参加できるよう、信頼できるネットワークで open-slide dev --host を実行してください。',
     openCount: '未回答 {count} 件',

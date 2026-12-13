@@ -1,4 +1,5 @@
-import { Check, Copy, Radio, Users } from 'lucide-react';
+import { Check, Copy, Eye, EyeOff, Radio, Users } from 'lucide-react';
+import { QRCodeSVG } from 'qrcode.react';
 import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import type { PresenterCommand } from '@/components/present/use-presenter-channel';
@@ -85,9 +86,9 @@ export function LivePanel({ slideId, title, toProjection, onActive, onStats }: P
   );
 }
 
-// The projection drops a question it hasn't heard about for a while, so a
-// closed presenter window can't leave one on screen.
-const SPOTLIGHT_REPEAT_MS = 4000;
+// The projection drops a question or QR code it hasn't heard about for a
+// while, so a closed presenter window can't leave one on screen.
+const PROJECTION_REPEAT_MS = 4000;
 
 function Host({
   session,
@@ -103,6 +104,7 @@ function Host({
   const strings = useLocale();
   const t = strings.live;
   const [confirmEnd, setConfirmEnd] = useState(false);
+  const [projectQr, setProjectQr] = useState(false);
   const live = useLive(session.id, session.key);
   const { view, send, ended } = live;
   // On localhost the copied link would only work on this machine, so prefer
@@ -123,13 +125,24 @@ function Host({
     const show = () =>
       toProjection({ type: 'question', question: { text: spotlightText, votes: spotlightVotes } });
     show();
-    const timer = setInterval(show, SPOTLIGHT_REPEAT_MS);
+    const timer = setInterval(show, PROJECTION_REPEAT_MS);
     return () => clearInterval(timer);
   }, [spotlightText, spotlightVotes, toProjection]);
   useEffect(() => {
     if (spotlightText === undefined) return;
     return () => toProjection({ type: 'question', question: null });
   }, [spotlightText, toProjection]);
+
+  useEffect(() => {
+    if (!projectQr) return;
+    const show = () => toProjection({ type: 'qr', url });
+    show();
+    const timer = setInterval(show, PROJECTION_REPEAT_MS);
+    return () => {
+      clearInterval(timer);
+      toProjection({ type: 'qr', url: null });
+    };
+  }, [projectQr, url, toProjection]);
 
   useEffect(() => {
     if (audience === undefined) return onStats(null);
@@ -192,6 +205,10 @@ function Host({
         </Button>
       </div>
       <Invite url={url} label={t.audience} />
+      <Button variant="outline" className="w-full" onClick={() => setProjectQr(!projectQr)}>
+        {projectQr ? <EyeOff /> : <Eye />}
+        {projectQr ? t.hideQr : t.showQr}
+      </Button>
       <Questions live={live} moderate />
     </div>
   );
@@ -201,7 +218,14 @@ function Invite({ url, label }: { url: string; label: string }) {
   const t = useLocale().live;
   const [copied, setCopied] = useState(false);
   return (
-    <div className="space-y-2">
+    <div className="space-y-3">
+      <QRCodeSVG
+        value={url}
+        title={label}
+        size={184}
+        marginSize={4}
+        className="mx-auto max-w-full rounded-md"
+      />
       <div className="flex gap-2">
         <input
           aria-label={label}

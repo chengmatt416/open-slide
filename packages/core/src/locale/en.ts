@@ -631,6 +631,9 @@ export const en: Locale = {
     audience: 'Audience link',
     copy: 'Copy link',
     copyHint: 'Select the link to copy it manually.',
+    scan: 'Scan to join',
+    showQr: 'Show audience QR on screen',
+    hideQr: 'Hide QR on screen',
     local:
       'This address only works on this computer. Run open-slide dev --host on a trusted network so phones can join.',
     openCount: '{count} open',

@@ -10,6 +10,7 @@ import type { SlideTransition } from '../lib/transition';
 import { useIsMobile } from '../lib/use-is-mobile';
 import { usePrefersReducedMotion } from '../lib/use-prefers-reduced-motion';
 import { OverviewGrid } from './overview-grid';
+import { PresentAudienceQr } from './present/audience-qr';
 import { PresentAudienceQuestion, type SpotlightQuestion } from './present/audience-question';
 import { PresentBlackoutOverlay } from './present/blackout-overlay';
 import { PresentControlBar } from './present/control-bar';
@@ -340,10 +341,22 @@ export function Player({
 
   const [audienceQuestion, setAudienceQuestion] = useState<SpotlightQuestion | null>(null);
   const questionTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  useEffect(() => () => clearTimeout(questionTimer.current), []);
+  const [audienceQr, setAudienceQr] = useState<string | null>(null);
+  const qrTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(
+    () => () => {
+      clearTimeout(questionTimer.current);
+      clearTimeout(qrTimer.current);
+    },
+    [],
+  );
   const handlePresenterCommand = useCallback(
     (msg: PresenterCommand, send: (m: PresenterCommand) => void) => {
-      if (msg.type === 'question') {
+      if (msg.type === 'qr') {
+        clearTimeout(qrTimer.current);
+        setAudienceQr(msg.url);
+        if (msg.url) qrTimer.current = setTimeout(() => setAudienceQr(null), 10000);
+      } else if (msg.type === 'question') {
         clearTimeout(questionTimer.current);
         setAudienceQuestion(msg.question);
         if (msg.question) {
@@ -532,6 +545,7 @@ export function Player({
       {controls && (
         <div data-osd-chrome style={{ display: 'contents' }}>
           <PresentProgressBar index={index} total={pages.length} visible={chromeVisible} />
+          {audienceQr && <PresentAudienceQr url={audienceQr} />}
           {audienceQuestion && <PresentAudienceQuestion question={audienceQuestion} />}
           <PresentBlackoutOverlay mode={blackout} />
           <PresentLastSlideHint shownAt={lastSlideHintAt} />

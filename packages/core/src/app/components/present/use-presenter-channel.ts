@@ -18,6 +18,7 @@ export type PresenterCommand =
   | { type: 'prev' }
   | { type: 'request-state' }
   | { type: 'question'; question: { text: string; votes: number } | null }
+  | { type: 'qr'; url: string | null }
   | { type: 'toggle-blackout'; mode: 'black' | 'white' }
   | { type: 'reset-timer' }
   | { type: 'switch-slide'; slideId: string };
