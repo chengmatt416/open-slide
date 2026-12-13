@@ -1,0 +1,65 @@
+{
+  "name": "@open-slide/cloudflare",
+  "version": "0.0.0",
+  "description": "Host an open-slide workspace on Cloudflare Workers, with sign-in, browser editing and an MCP server.",
+  "type": "module",
+  "bin": {
+    "open-slide-cloudflare": "dist/cli.js"
+  },
+  "exports": {
+    "./worker": {
+      "import": "./dist/worker.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "tsdown",
+    "typecheck": "tsc --noEmit",
+    "prepack": "pnpm build"
+  },
+  "engines": {
+    "node": "^20.19.0 || >=22.12.0"
+  },
+  "keywords": [
+    "slides",
+    "presentation",
+    "cloudflare",
+    "workers",
+    "mcp"
+  ],
+  "license": "MIT",
+  "author": {
+    "name": "1weiho",
+    "url": "https://github.com/1weiho"
+  },
+  "homepage": "https://open-slide.dev",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/open-slide/open-slide.git",
+    "directory": "packages/cloudflare"
+  },
+  "bugs": {
+    "url": "https://github.com/open-slide/open-slide/issues"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "dependencies": {
+    "@open-slide/core": "workspace:^",
+    "sucrase": "^3.35.1",
+    "uqr": "^0.1.3"
+  },
+  "peerDependencies": {
+    "wrangler": "^4.0.0"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261210.1",
+    "@types/node": "^26.6.6",
+    "tsdown": "^0.22.14",
+    "typescript": "^7.0.2",
+    "wrangler": "^4.173.1"
+  }
+}
