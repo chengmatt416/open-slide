@@ -53,11 +53,14 @@ import { isDeckWarmed, markDeckWarmed, SlidePreloadLayer } from '../components/s
 import { SlidePageProvider } from '../lib/page-context';
 import { CANVAS_HEIGHT, CANVAS_WIDTH, type SlideModule } from '../lib/sdk';
 import { loadSlide, slideIds } from '../lib/slides';
+import { speakersOnPage } from '../lib/speakers';
 import { useSlideModule } from '../lib/use-slide-module';
+import { useDeckSpeakers } from '../lib/use-speakers';
 
 export function Presenter() {
   const { slideId = '' } = useParams();
   const { slide, error } = useSlideModule(slideId);
+  const speakers = useDeckSpeakers(slideId);
   useDocumentTitle(slide?.meta?.title);
 
   // Presenter view is a passive mirror of the projection window. It only
@@ -394,7 +397,9 @@ export function Presenter() {
             </div>
           </div>
 
-          {!liveOpen && <SpeakerNotes index={index} note={note} />}
+          {!liveOpen && (
+            <SpeakerNotes index={index} note={note} speakers={speakersOnPage(speakers, index)} />
+          )}
           {(liveOpen || liveActive) && (
             <div
               data-live-panel
@@ -1010,8 +1015,19 @@ const NOTES_FONT_SIZES = [11, 12, 13.5, 15, 17, 20, 24, 28];
 const NOTES_FONT_SIZE_DEFAULT_INDEX = 3;
 const NOTES_FONT_SIZE_STORAGE_KEY = 'open-slide:presenter-notes-font-size';
 
-function SpeakerNotes({ index, note }: { index: number; note: string | undefined }) {
+type PageSpeaker = { speaker: string; name: string; notes?: string };
+
+function SpeakerNotes({
+  index,
+  note,
+  speakers,
+}: {
+  index: number;
+  note: string | undefined;
+  speakers: PageSpeaker[];
+}) {
   const t = useLocale();
+  const speakerNotes = speakers.filter((s) => s.notes?.trim());
   const [sizeIndex, setSizeIndex] = useState(() => {
     if (typeof window === 'undefined') return NOTES_FONT_SIZE_DEFAULT_INDEX;
     const stored = Number(window.localStorage.getItem(NOTES_FONT_SIZE_STORAGE_KEY));
@@ -1026,9 +1042,24 @@ function SpeakerNotes({ index, note }: { index: number; note: string | undefined
 
   return (
     <section className="flex min-h-48 min-w-0 flex-1 flex-col overflow-hidden rounded-[10px] bg-background shadow-edge ring-1 ring-foreground/[0.06] lg:min-h-0">
-      <div className="flex h-11 shrink-0 items-center justify-between pr-2 pl-4">
-        <span className="eyebrow">{t.presenter.speakerNotes}</span>
-        <div className="flex items-center gap-0.5">
+      <div className="flex h-11 shrink-0 items-center justify-between gap-3 pr-2 pl-4">
+        <span className="eyebrow shrink-0">{t.presenter.speakerNotes}</span>
+        {speakers.length > 0 && (
+          <ul
+            aria-label={t.presenter.pageSpeakers}
+            className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden"
+          >
+            {speakers.map((s) => (
+              <li
+                key={s.speaker}
+                className="truncate rounded-full bg-muted px-2 py-0.5 text-[11.5px] text-foreground/80"
+              >
+                {s.name}
+              </li>
+            ))}
+          </ul>
+        )}
+        <div className="flex shrink-0 items-center gap-0.5">
           <ConsoleButton
             label={t.presenter.notesTextSmaller}
             variant="ghost"
@@ -1054,9 +1085,17 @@ function SpeakerNotes({ index, note }: { index: number; note: string | undefined
         className="scroll-fade min-h-0 flex-1 overflow-y-auto px-4 pb-4 leading-[1.65] text-foreground/90"
         style={{ fontSize: NOTES_FONT_SIZES[sizeIndex] }}
       >
-        {note?.trim() ? (
-          <NoteMarkdown text={note} />
-        ) : (
+        {note?.trim() && <NoteMarkdown text={note} />}
+        {speakerNotes.map((s) => (
+          <div
+            key={s.speaker}
+            className={cn(note?.trim() && 'mt-4 border-t border-border/70 pt-3')}
+          >
+            <div className="eyebrow mb-1">{s.name}</div>
+            <NoteMarkdown text={s.notes ?? ''} />
+          </div>
+        ))}
+        {!note?.trim() && speakerNotes.length === 0 && (
           <span className="text-muted-foreground">
             {t.presenter.noNotesPrefix}
             <code className="rounded-[3px] bg-muted px-1 py-0.5 font-mono text-[0.9em]">

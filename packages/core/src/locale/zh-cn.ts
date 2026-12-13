@@ -150,6 +150,7 @@ export const zhCN: Locale = {
     lastSlide: '最后一张',
     endOfDeck: '演示结束',
     speakerNotes: '演讲备注',
+    pageSpeakers: '本页讲者',
     notesTextSmaller: '缩小备注文字',
     notesTextLarger: '放大备注文字',
     noNotesPrefix: '该幻灯片没有演讲备注。在你的幻灯片模块中添加 ',
@@ -691,6 +692,25 @@ export const zhCN: Locale = {
     audienceQuestion: '观众提问',
     denied: '目前无法执行此操作。',
     limit: '已达上限，请稍后再试。',
+  },
+
+  speakersDrawer: {
+    toggle: '讲者',
+    nobody: '本页尚未指定讲者。',
+    onPage: '本页讲者',
+    addToPage: '加入本页',
+    newSpeaker: '新讲者姓名',
+    notesFor: '{name} 的备注',
+    notesPlaceholder: '{name} 的备注，会显示在演讲者视图中其姓名下方。',
+    copyPrevious: '与上一页相同',
+    clearPage: '清除本页',
+    manage: '管理讲者',
+    done: '完成',
+    removeFromPage: '从本页移除 {name}',
+    removeSpeaker: '从演示文稿删除 {name}',
+    renameSpeaker: '重命名讲者',
+    emptyRoster: '添加将负责这份演示文稿的讲者。',
+    add: '添加',
   },
 
   themes: {
