@@ -14,6 +14,7 @@ import {
   useRef,
   useState,
 } from 'react';
+import { AnimationTimeline } from './animation/animation-timeline';
 import { usePrefersReducedMotion } from './use-prefers-reduced-motion';
 
 export type EntryDirection = 'forward' | 'backward' | 'jump';
@@ -36,7 +37,7 @@ type Registration = {
   setRevealed: (n: number) => void;
 };
 
-type StepHostContextValue = {
+export type StepHostContextValue = {
   register: (reg: Registration) => () => void;
   reportRevealed: (id: object, revealed: number) => void;
   entryDirection: EntryDirection;
@@ -62,6 +63,9 @@ type StepHostProps = PropsWithChildren<{
   // mount order — first fills to its stepCount, next takes the remainder.
   controlledRevealed?: number;
   onAggregateChange?: (aggregate: StepAggregate) => void;
+  // Off where nothing advances the page, like the editor canvas, so every
+  // `data-animate` element stays where it was written.
+  animations?: boolean;
 }>;
 
 export function StepHost({
@@ -70,6 +74,7 @@ export function StepHost({
   controllerRef,
   controlledRevealed,
   onAggregateChange,
+  animations = true,
   children,
 }: StepHostProps) {
   type Tracked = Registration & { revealed: number };
@@ -169,7 +174,12 @@ export function StepHost({
     [entryDirection, controlledRevealed, distributeControlled, notifyAggregate, isActivePage],
   );
 
-  return <StepHostContext.Provider value={value}>{children}</StepHostContext.Provider>;
+  return (
+    <StepHostContext.Provider value={value}>
+      {children}
+      {animations && <AnimationTimeline host={value} />}
+    </StepHostContext.Provider>
+  );
 }
 
 // Hostless mounts (thumbnails, overview grid, print/export) are never the

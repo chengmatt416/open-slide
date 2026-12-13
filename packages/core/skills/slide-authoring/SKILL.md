@@ -25,6 +25,7 @@ Each framework primitive has a full reference file under `references/` in this s
 | Webfonts | loading any non-system font | `references/webfonts.md` |
 | `useSlidePageNumber()` | rendering a page-number footer | `references/page-numbers.md` |
 | `<Steps>` / `<Step>` | staging a page's reveal | `references/steps.md` |
+| `data-animate` / `animate()` | PowerPoint-style element animations | `references/animations.md` |
 | `SlideTransition` | declaring any enter/exit animation | `references/transitions.md` |
 | `MorphElement` + `morph` | morphing a shared element across pages | `references/morph.md` |
 
@@ -283,6 +284,10 @@ If a footer shows the current page (`03 / 12`), read it from `useSlidePageNumber
 Reveal a page one beat at a time: wrap deferred parts in `<Step>`, the group in `<Steps>`; each `→` reveals the next step. Use it when the *order* of ideas is the point — not reflexively on every page. Two rules are load-bearing: `<Step>` must be a **direct child** of `<Steps>` (otherwise it silently renders fully revealed), and a page must still read as complete when jumped to via the overview grid (jumping in shows all steps revealed).
 
 Read `references/steps.md` before authoring a stepped page — it covers composition order across multiple `<Steps>` blocks, the "headline always, body in turn" pattern, and entry-direction behavior. If `slides/build-on-reveal/` exists in this project, it is the canonical worked example.
+
+## Element animations (`data-animate`)
+
+For PowerPoint-style effects on individual elements (fly in, wipe, pulse, fade out, move), set `data-animate` on any element, e.g. `data-animate="fly-in from=left; pulse trigger=after"`, or spread `animate({ effect: 'fly-in', from: 'left' })`. Each `click` animation is one `→`, played after any `<Steps>` on the page. Read `references/animations.md` for the effect list, options and ordering rules.
 
 ## Page transitions
 
