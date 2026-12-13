@@ -640,6 +640,18 @@ export const es: Locale = {
     scan: 'Escanea y únete',
     showQr: 'Mostrar QR al público',
     hideQr: 'Ocultar QR',
+    qa: 'Preguntas',
+    presenters: 'Controles',
+    privateLink:
+      'Añade un presentador por cada enlace privado. Los dispositivos que abren el mismo enlace comparten control y notas. No muestres estos enlaces en pantalla.',
+    name: 'Nombre del presentador',
+    inControl: 'Tienes el control',
+    notes: 'Mis notas',
+    privateNote: 'Privadas para este enlace hasta que termine la sesión.',
+    busy: 'Cambio de página en curso.',
+    page: 'Página',
+    removePresenter: 'Quitar a {name} y desconectar sus dispositivos',
+    noProjection: 'Empieza a presentar en el ordenador para usar este mando.',
     local:
       'Esta dirección solo funciona en este equipo. Ejecuta open-slide dev --host en una red de confianza para que los móviles puedan unirse.',
     openCount: '{count} sin responder',

@@ -667,6 +667,18 @@ export type Locale = {
     scan: string;
     showQr: string;
     hideQr: string;
+    qa: string;
+    presenters: string;
+    privateLink: string;
+    name: string;
+    inControl: string;
+    notes: string;
+    privateNote: string;
+    busy: string;
+    page: string;
+    /** template: "Remove {name} and disconnect their devices" */
+    removePresenter: string;
+    noProjection: string;
     local: string;
     /** template: "{count} open" */
     openCount: string;

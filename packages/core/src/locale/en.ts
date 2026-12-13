@@ -634,6 +634,18 @@ export const en: Locale = {
     scan: 'Scan to join',
     showQr: 'Show audience QR on screen',
     hideQr: 'Hide QR on screen',
+    qa: 'Q&A',
+    presenters: 'Remotes',
+    privateLink:
+      'Add a presenter for each private link. Devices that open the same link share control and notes. Keep these links off screen.',
+    name: 'Presenter name',
+    inControl: 'You have control',
+    notes: 'My notes',
+    privateNote: 'Private to this presenter link until the session ends.',
+    busy: 'A page change is in progress.',
+    page: 'Page',
+    removePresenter: 'Remove {name} and disconnect their devices',
+    noProjection: 'Start presenting on the computer to use this remote.',
     local:
       'This address only works on this computer. Run open-slide dev --host on a trusted network so phones can join.',
     openCount: '{count} open',

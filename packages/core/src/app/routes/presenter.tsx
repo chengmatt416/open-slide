@@ -286,7 +286,7 @@ export function Presenter() {
                 <span className="ml-1 inline-flex items-center gap-1.5 font-mono text-[11px] tabular-nums text-muted-foreground">
                   <span className="inline-flex items-center gap-0.5">
                     <Users className="size-3" />
-                    {liveStats.audience}
+                    {liveStats.audience + liveStats.remotes}
                   </span>
                   {liveStats.questions > 0 && (
                     <span
@@ -404,6 +404,7 @@ export function Presenter() {
                 key={slideId}
                 slideId={slideId}
                 title={slide.meta?.title ?? slideId}
+                state={state}
                 toProjection={send}
                 onActive={setLiveActive}
                 onStats={setLiveStats}

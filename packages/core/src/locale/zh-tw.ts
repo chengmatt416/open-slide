@@ -630,6 +630,18 @@ export const zhTW: Locale = {
     scan: '掃碼加入',
     showQr: '在投影畫面顯示觀眾 QR Code',
     hideQr: '隱藏投影 QR Code',
+    qa: '現場提問',
+    presenters: '講者遙控',
+    privateLink:
+      '為每個私密連結新增一位講者。開啟同一連結的裝置共用控制與備註。請勿在螢幕上顯示這些連結。',
+    name: '講者姓名',
+    inControl: '可控制此頁',
+    notes: '個人備註',
+    privateNote: '僅限這位講者的裝置查看，場次結束後清除。',
+    busy: '正在切換頁面。',
+    page: '頁碼',
+    removePresenter: '移除 {name} 並中斷其裝置連線',
+    noProjection: '請先在電腦上開始簡報，才能使用此遙控器。',
     local:
       '此網址只能在這台電腦使用。請在可信任的網路中執行 open-slide dev --host，讓手機可以加入。',
     openCount: '{count} 則未回答',

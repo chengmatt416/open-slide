@@ -4,6 +4,7 @@ import {
   CLOSE_ENDED,
   CLOSE_REJECTED,
   type LiveView,
+  type Navigation,
   type RoomAction,
   type RoomMessage,
 } from '@/lib/live-room';
@@ -24,11 +25,14 @@ function clientId(room: string) {
   return random;
 }
 
-export function useLive(id: string, key?: string) {
+export function useLive(id: string, key?: string, onCommand?: (command: Navigation) => void) {
   const t = useLocale().live;
   const socket = useRef<WebSocket | null>(null);
   const [view, setView] = useState<LiveView>();
   const [ended, setEnded] = useState(false);
+  const [note, setNote] = useState<{ page: number; text: string }>();
+  const command = useRef(onCommand);
+  command.current = onCommand;
   const send = useCallback((action: RoomAction) => {
     const ws = socket.current;
     if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify(action));
@@ -54,11 +58,14 @@ export function useLive(id: string, key?: string) {
         if (message.type === 'view') {
           setView(message);
           retries = 0;
-        } else toast.error(t[message.error]);
+        } else if (message.type === 'note') setNote(message);
+        else if (message.type === 'command') command.current?.(message.command);
+        else toast.error(t[message.error]);
       };
       ws.onclose = ({ code }) => {
         if (stopped) return;
         setView(undefined);
+        setNote(undefined);
         if (code === CLOSE_ENDED || code === CLOSE_REJECTED || retries > 8) {
           setEnded(true);
           return;
@@ -74,7 +81,18 @@ export function useLive(id: string, key?: string) {
     };
   }, [id, key, t]);
 
-  return { view, send, ended };
+  const editNote = (page: number, text: string) => {
+    setNote({ page, text });
+    send({ type: 'note', page, text });
+  };
+  const page = view?.position?.index;
+  return {
+    view,
+    send,
+    ended,
+    editNote,
+    note: note !== undefined && note.page === page ? note.text : undefined,
+  };
 }
 
 export type LiveConnection = ReturnType<typeof useLive>;

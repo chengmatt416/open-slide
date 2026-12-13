@@ -4,16 +4,46 @@ import {
   MessageCircleQuestion,
   MonitorOff,
   MonitorUp,
+  NotebookPen,
   Send,
   Trash2,
   Undo2,
 } from 'lucide-react';
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
-import { QUESTION_MAX } from '@/lib/live-room';
+import { NOTE_MAX, QUESTION_MAX } from '@/lib/live-room';
 import { format, useLocale } from '@/lib/use-locale';
 import { cn } from '@/lib/utils';
 import type { LiveConnection } from './use-live';
+
+export function PersonalNotes({ live }: { live: LiveConnection }) {
+  const t = useLocale().live;
+  const index = live.view?.position?.index;
+  if (index === undefined) return null;
+  return (
+    <label className="block space-y-2 rounded-xl border border-border bg-card p-3">
+      <span className="flex items-center justify-between text-xs font-medium">
+        <span className="inline-flex items-center gap-1.5">
+          <NotebookPen className="size-3.5 text-muted-foreground" />
+          {t.notes}
+        </span>
+        <span className="font-mono text-muted-foreground tabular-nums">
+          {t.page} {index + 1}
+        </span>
+      </span>
+      <textarea
+        key={index}
+        className="block w-full resize-y rounded-lg border border-transparent bg-muted/50 p-3 text-base leading-relaxed outline-none focus-visible:border-foreground/30 sm:text-sm"
+        rows={4}
+        maxLength={NOTE_MAX}
+        placeholder={t.privateNote}
+        disabled={live.note === undefined}
+        value={live.note ?? ''}
+        onChange={(e) => live.editNote(index, e.target.value)}
+      />
+    </label>
+  );
+}
 
 export function Questions({
   live,

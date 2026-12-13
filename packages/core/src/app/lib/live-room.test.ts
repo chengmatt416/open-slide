@@ -111,4 +111,66 @@ describe('LiveRoom', () => {
     act(host, { type: 'spotlight', id });
     expect(host.messages.at(-1)).toEqual({ type: 'error', error: 'denied' });
   });
+
+  it('relays remote navigation to the host once per page change', () => {
+    const { data, host, join, act } = room();
+    const position = { index: 0, pageCount: 3, stepIndex: 0, stepCount: 0, blackout: null };
+    act(host, { type: 'invite', name: 'Ada' });
+    const key = host.view().presenters?.[0].key ?? '';
+    const audience = join(2);
+    const remote = peer();
+    act(remote, { type: 'join', client: client(3), key });
+    expect(remote.view()).toMatchObject({ me: 'Ada', canControl: false });
+    act(remote, { type: 'navigate', revision: data.revision, command: { type: 'next' } });
+    expect(remote.messages.at(-1)).toEqual({ type: 'error', error: 'denied' });
+
+    act(host, { type: 'position', position });
+    expect(remote.view()).toMatchObject({ canControl: true, position });
+    expect(audience.view().position).toBeUndefined();
+    act(remote, { type: 'navigate', revision: data.revision, command: { type: 'next' } });
+    expect(host.messages.at(-1)).toEqual({ type: 'command', command: { type: 'next' } });
+    act(remote, { type: 'navigate', revision: data.revision, command: { type: 'next' } });
+    expect(remote.messages.at(-1)).toEqual({ type: 'error', error: 'busy' });
+    act(host, { type: 'position', position: { ...position, index: 1 } });
+    act(remote, { type: 'navigate', revision: data.revision - 1, command: { type: 'next' } });
+    expect(remote.messages.at(-1)).toEqual({ type: 'error', error: 'denied' });
+    act(remote, { type: 'navigate', revision: data.revision, command: { type: 'goto', index: 9 } });
+    expect(remote.messages.at(-1)).toEqual({ type: 'error', error: 'denied' });
+    expect(host.view().remotes).toBe(1);
+  });
+
+  it('keeps notes private to one presenter link and follows the page', () => {
+    const { host, act } = room();
+    const position = { index: 0, pageCount: 3, stepIndex: 0, stepCount: 0, blackout: null };
+    act(host, { type: 'position', position });
+    act(host, { type: 'invite', name: 'Ada' });
+    act(host, { type: 'invite', name: 'Bob' });
+    const [ada, bob] = host.view().presenters ?? [];
+    const phone = peer();
+    const laptop = peer();
+    const other = peer();
+    act(phone, { type: 'join', client: client(4), key: ada.key });
+    act(laptop, { type: 'join', client: client(5), key: ada.key });
+    act(other, { type: 'join', client: client(6), key: bob.key });
+    act(phone, { type: 'note', page: 1, text: 'Mention the pilot stores' });
+    expect(laptop.messages.at(-1)).toEqual({
+      type: 'note',
+      page: 1,
+      text: 'Mention the pilot stores',
+    });
+    act(host, { type: 'position', position: { ...position, index: 1 } });
+    expect(phone.messages.at(-1)).toEqual({
+      type: 'note',
+      page: 1,
+      text: 'Mention the pilot stores',
+    });
+    expect(other.messages.at(-1)).toEqual({ type: 'note', page: 1, text: '' });
+
+    act(host, { type: 'remove', key: ada.key });
+    expect(phone.closed).toEqual([CLOSE_ENDED]);
+    expect(host.view().presenters?.map((p) => p.name)).toEqual(['Bob']);
+    const again = peer();
+    act(again, { type: 'join', client: client(7), key: ada.key });
+    expect(again.closed).toEqual([CLOSE_REJECTED]);
+  });
 });

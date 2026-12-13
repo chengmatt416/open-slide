@@ -641,6 +641,18 @@ export const ja: Locale = {
     scan: 'スキャンして参加',
     showQr: '投影画面に QR コードを表示',
     hideQr: 'QR コードを隠す',
+    qa: '質問',
+    presenters: 'リモコン',
+    privateLink:
+      'プライベートリンクごとに発表者を追加します。同じリンクを開いた端末は操作とメモを共有します。これらのリンクは画面に映さないでください。',
+    name: '発表者名',
+    inControl: '操作できます',
+    notes: '自分のメモ',
+    privateNote: 'この発表者専用。終了時に削除されます。',
+    busy: 'ページを切り替え中です。',
+    page: 'ページ',
+    removePresenter: '{name} を削除して端末の接続を切る',
+    noProjection: 'このリモコンを使うには、コンピューターでプレゼンを開始してください。',
     local:
       'このアドレスはこのコンピューターでのみ使えます。スマホから参加できるよう、信頼できるネットワークで open-slide dev --host を実行してください。',
     openCount: '未回答 {count} 件',
