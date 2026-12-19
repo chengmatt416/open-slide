@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { hasModifier, isBackwardKey, isForwardKey, isTypingTarget } from '@/lib/keys';
 import { useClickPageNavigation } from '@/lib/use-click-page-navigation';
 import { useWheelPageNavigation } from '@/lib/use-wheel-page-navigation';
@@ -9,13 +9,26 @@ import type { EntryDirection, StepAggregate, StepController } from '../lib/step-
 import type { SlideTransition } from '../lib/transition';
 import { useIsMobile } from '../lib/use-is-mobile';
 import { usePrefersReducedMotion } from '../lib/use-prefers-reduced-motion';
+import { ShareBanner } from './live/share-banner';
+import { createTabStreamer, type StreamState } from './live/tab-streamer';
 import { OverviewGrid } from './overview-grid';
+import { AudienceQrCard } from './present/audience-qr';
+import { PresentAudienceQuestion, type SpotlightQuestion } from './present/audience-question';
 import { PresentBlackoutOverlay } from './present/blackout-overlay';
 import { PresentControlBar } from './present/control-bar';
+import {
+  afterPaint,
+  CURTAIN_FADE_MS,
+  PresentCurtain,
+  whenFullscreenSettled,
+} from './present/curtain';
 import { PresentHelpOverlay } from './present/help-overlay';
 import { PresentJumpInput } from './present/jump-input';
 import { PresentLaserPointer } from './present/laser-pointer';
+import { PresentLastSlideHint } from './present/last-slide-hint';
+import { createPageTimes, foldPageTime } from './present/page-timer';
 import { PresentProgressBar } from './present/progress-bar';
+import { createLaserBus, RemoteLaser } from './present/remote-laser';
 import { useIdle } from './present/use-idle';
 import { usePointerNearBottom } from './present/use-pointer-near-bottom';
 import {
@@ -27,6 +40,8 @@ import { useTouchSwipe } from './present/use-touch-swipe';
 import { SlideCanvas } from './slide-canvas';
 import { SlideTransitionLayer } from './slide-transition-layer';
 
+const noSubscription = () => () => {};
+const noStream = (): StreamState => 'idle';
 const IDLE_HIDE_MS = 2000;
 const BAR_HOTZONE_PX = 160;
 const MOBILE_CHROME_HIDE_MS = 2200;
@@ -39,7 +54,7 @@ type Props = {
   onIndexChange: (index: number) => void;
   onExit: () => void;
   allowExit?: boolean;
-  controls?: boolean;
+  controls?: boolean | 'visitor';
   slideId?: string;
   onSwitchSlide?: (slideId: string) => void;
   /**
@@ -48,6 +63,8 @@ type Props = {
    * without entering fullscreen. Defaults to true for back-compat.
    */
   fullscreen?: boolean;
+  /** Fade in from black on mount and fade to black before calling `onExit`. */
+  curtain?: boolean;
 };
 
 export function Player({
@@ -62,9 +79,13 @@ export function Player({
   slideId,
   onSwitchSlide,
   fullscreen = true,
+  curtain = false,
 }: Props) {
   const isMobile = useIsMobile();
   const prefersReducedMotion = usePrefersReducedMotion();
+  const fade = curtain && !prefersReducedMotion;
+  const [curtainOpaque, setCurtainOpaque] = useState(fade);
+  const exitingRef = useRef(false);
   const rootRef = useRef<HTMLDivElement | null>(null);
   // Mirrored as state so descendants portaling *into* the player subtree
   // (tooltips, popovers — the body is outside the fullscreen tree) re-render
@@ -82,7 +103,25 @@ export function Player({
   const [keyboardDriven, setKeyboardDriven] = useState(false);
   const [mobileChromeVisible, setMobileChromeVisible] = useState(false);
   const [mobileChromeDeadline, setMobileChromeDeadline] = useState(0);
-  const [startedAt] = useState(() => Date.now());
+  const hasControls = controls !== false;
+  const isVisitor = controls === 'visitor';
+  const fullControls = controls === true;
+  const [startedAt, setStartedAt] = useState(() => Date.now());
+  // Per-page dwell time for the presenter's slide budget. Banked when a page
+  // is left so returning to it resumes rather than restarts; reset on a deck
+  // switch since the Player stays mounted across decks. Folded during render
+  // so the state broadcast for the new index never carries the old split.
+  const [pageTimes, setPageTimes] = useState(() => createPageTimes(startedAt));
+  const [timedPage, setTimedPage] = useState({ slideId, index });
+  if (fullControls && (timedPage.slideId !== slideId || timedPage.index !== index)) {
+    const now = Date.now();
+    setTimedPage({ slideId, index });
+    setPageTimes(
+      timedPage.slideId !== slideId
+        ? createPageTimes(now)
+        : foldPageTime(pageTimes, timedPage.index, now),
+    );
+  }
   const [windowed, setWindowed] = useState(!fullscreen);
   // Mirror windowed into a ref so the fullscreenchange listener can read the
   // latest value without re-binding — exits from window mode must not call
@@ -92,6 +131,28 @@ export function Player({
 
   const canPrev = index > 0;
   const canNext = index < pages.length - 1;
+
+  // Stepping past either end nudges the slide like a rubber band so the
+  // press visibly registered; past the last slide a hint says how to leave.
+  const nudgeRef = useRef<HTMLDivElement | null>(null);
+  const [lastSlideHintAt, setLastSlideHintAt] = useState(0);
+  const bumpEdge = useCallback(
+    (direction: 'start' | 'end') => {
+      if (!hasControls) return;
+      if (direction === 'end' && fullControls && allowExit) setLastSlideHintAt(Date.now());
+      if (prefersReducedMotion) return;
+      const offset = direction === 'end' ? -14 : 14;
+      nudgeRef.current?.animate(
+        [
+          { transform: 'translateX(0)' },
+          { transform: `translateX(${offset}px)`, offset: 0.3 },
+          { transform: 'translateX(0)' },
+        ],
+        { duration: 360, easing: 'cubic-bezier(0.2, 0.8, 0.3, 1)' },
+      );
+    },
+    [hasControls, fullControls, allowExit, prefersReducedMotion],
+  );
 
   const stepControllerRef = useRef<StepController | null>(null);
   const [entryDirection, setEntryDirection] = useState<EntryDirection>('jump');
@@ -116,39 +177,59 @@ export function Player({
     [index, onIndexChange],
   );
 
+  const exitTimerRef = useRef<number | null>(null);
+  useEffect(
+    () => () => {
+      if (exitTimerRef.current !== null) window.clearTimeout(exitTimerRef.current);
+    },
+    [],
+  );
+  const requestExit = useCallback(() => {
+    if (!fade) {
+      onExit();
+      return;
+    }
+    if (exitingRef.current) return;
+    exitingRef.current = true;
+    setCurtainOpaque(true);
+    exitTimerRef.current = window.setTimeout(onExit, CURTAIN_FADE_MS);
+  }, [fade, onExit]);
+
   const goPrev = useCallback(() => {
     if (stepControllerRef.current?.retreat()) return;
     if (index > 0) handleIndexChange(index - 1);
-  }, [index, handleIndexChange]);
+    else bumpEdge('start');
+  }, [index, handleIndexChange, bumpEdge]);
   const goNext = useCallback(() => {
     if (stepControllerRef.current?.advance()) return;
     if (index < pages.length - 1) handleIndexChange(index + 1);
-  }, [index, pages.length, handleIndexChange]);
+    else bumpEdge('end');
+  }, [index, pages.length, handleIndexChange, bumpEdge]);
 
-  const overlayActive = controls && (overviewOpen || helpOpen);
+  const overlayActive = hasControls && (overviewOpen || (fullControls && helpOpen));
   const overlayActiveRef = useRef(overlayActive);
   const showMobileChrome = useCallback(() => {
-    if (!controls || !isMobile) return;
+    if (!hasControls || !isMobile) return;
     setMobileChromeVisible(true);
     setMobileChromeDeadline(Date.now() + MOBILE_CHROME_HIDE_MS);
-  }, [controls, isMobile]);
+  }, [hasControls, isMobile]);
   const handleMobileViewportClick = useCallback(
     ({ y }: { x: number; y: number }) => {
-      if (!controls || !isMobile || y < 0.5) return;
+      if (!hasControls || !isMobile || y < 0.5) return;
       showMobileChrome();
     },
-    [controls, isMobile, showMobileChrome],
+    [hasControls, isMobile, showMobileChrome],
   );
 
   useEffect(() => {
-    if (!controls || !isMobile) {
+    if (!hasControls || !isMobile) {
       setMobileChromeVisible(false);
       setMobileChromeDeadline(0);
       return;
     }
     setMobileChromeVisible(true);
     setMobileChromeDeadline(Date.now() + MOBILE_CHROME_HIDE_MS);
-  }, [controls, isMobile]);
+  }, [hasControls, isMobile]);
 
   useEffect(() => {
     const wasOverlayActive = overlayActiveRef.current;
@@ -158,7 +239,7 @@ export function Player({
 
   useEffect(() => {
     if (
-      !controls ||
+      !hasControls ||
       !isMobile ||
       overlayActive ||
       !mobileChromeVisible ||
@@ -173,16 +254,16 @@ export function Player({
       Math.max(0, mobileChromeDeadline - Date.now()),
     );
     return () => window.clearTimeout(id);
-  }, [controls, isMobile, mobileChromeDeadline, mobileChromeVisible, overlayActive]);
+  }, [hasControls, isMobile, mobileChromeDeadline, mobileChromeVisible, overlayActive]);
 
   useClickPageNavigation({
     ref: rootRef,
     enabled: !overlayActive,
-    canPrev,
-    canNext,
+    canPrev: canPrev || hasControls,
+    canNext: canNext || hasControls,
     onPrev: goPrev,
     onNext: goNext,
-    onViewportClick: controls && isMobile ? handleMobileViewportClick : undefined,
+    onViewportClick: hasControls && isMobile ? handleMobileViewportClick : undefined,
   });
 
   useWheelPageNavigation({
@@ -196,17 +277,22 @@ export function Player({
 
   useTouchSwipe({
     ref: rootRef,
-    enabled: controls && !overlayActive,
+    enabled: hasControls && !overlayActive,
     onPrev: goPrev,
     onNext: goNext,
   });
 
   useEffect(() => {
-    if (windowed) return;
+    if (windowed) {
+      if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
+      return;
+    }
     const el = rootRef.current;
     if (!el) return;
     if (document.fullscreenElement !== el) {
-      el.requestFullscreen?.().catch(() => {});
+      el.requestFullscreen?.().catch(() => {
+        setWindowed(true);
+      });
     }
     return () => {
       if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
@@ -214,13 +300,37 @@ export function Player({
   }, [windowed]);
 
   useEffect(() => {
-    if (!allowExit) return;
     const onFsChange = () => {
-      if (!document.fullscreenElement && !windowedRef.current) onExit();
+      if (!document.fullscreenElement && !windowedRef.current) {
+        if (allowExit) requestExit();
+        else setWindowed(true);
+      }
     };
     document.addEventListener('fullscreenchange', onFsChange);
     return () => document.removeEventListener('fullscreenchange', onFsChange);
-  }, [onExit, allowExit]);
+  }, [requestExit, allowExit]);
+
+  // Wait out the browser's own fullscreen animation before revealing the
+  // first slide, otherwise the fade plays while the screen is still resizing.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: runs once on mount
+  useEffect(() => {
+    if (!fade) return;
+    let cancelPaint = () => {};
+    const reveal = () => {
+      cancelPaint = afterPaint(() => {
+        if (!exitingRef.current) setCurtainOpaque(false);
+      });
+    };
+    if (!fullscreen || document.fullscreenElement) {
+      reveal();
+      return () => cancelPaint();
+    }
+    const cancelWait = whenFullscreenSettled(reveal);
+    return () => {
+      cancelWait();
+      cancelPaint();
+    };
+  }, []);
 
   const toggleFullscreen = useCallback(() => {
     setWindowed((w) => !w);
@@ -237,38 +347,144 @@ export function Player({
       startedAt,
       stepIndex: stepAggregate.revealed,
       stepCount: stepAggregate.stepCount,
+      pageTimes,
     }),
-    [index, pages.length, blackout, startedAt, stepAggregate],
+    [index, pages.length, blackout, startedAt, stepAggregate, pageTimes],
   );
   const presenterStateRef = useRef(presenterState);
   presenterStateRef.current = presenterState;
 
+  const [audienceQr, setAudienceQr] = useState<Extract<PresenterCommand, { type: 'qr' }> | null>(
+    null,
+  );
+  const qrTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const [audienceQuestion, setAudienceQuestion] = useState<SpotlightQuestion | null>(null);
+  const questionTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const laserBus = useMemo(createLaserBus, []);
+  const laserTarget = useCallback(() => nudgeRef.current?.querySelector('[data-osd-canvas]'), []);
+  const streamer = useMemo(
+    () =>
+      fullControls
+        ? createTabStreamer(
+            () =>
+              nudgeRef.current?.querySelector<HTMLElement>('[data-osd-canvas]')?.parentElement ??
+              null,
+          )
+        : null,
+    [fullControls],
+  );
+  const shareState = useSyncExternalStore(
+    streamer?.subscribe ?? noSubscription,
+    streamer?.getState ?? noStream,
+  );
+  const [shareWanted, setShareWanted] = useState(false);
+  const lastWant = useRef(0);
+  const [remoteLaser, setRemoteLaser] = useState(false);
   const handlePresenterCommand = useCallback(
     (msg: PresenterCommand, send: (m: PresenterCommand) => void) => {
-      if (msg.type === 'next') goNext();
+      if (msg.type === 'qr') {
+        clearTimeout(qrTimer.current);
+        setAudienceQr(msg.url ? msg : null);
+        if (msg.url) qrTimer.current = setTimeout(() => setAudienceQr(null), 10000);
+      } else if (msg.type === 'question') {
+        clearTimeout(questionTimer.current);
+        setAudienceQuestion(msg.question);
+        if (msg.question)
+          questionTimer.current = setTimeout(() => setAudienceQuestion(null), 10000);
+      } else if (msg.type === 'laser') {
+        laserBus.emit(msg.point);
+      } else if (msg.type === 'share') {
+        if (!streamer) return;
+        if (msg.op === 'want') {
+          lastWant.current = Date.now();
+          setShareWanted(true);
+          streamer.setPace(msg.pace);
+          streamer.setSink(msg.sink ? (image) => send({ type: 'frame', image }) : null);
+          send({ type: 'share-state', state: streamer.getState() });
+        } else if (msg.op === 'release') {
+          streamer.stop();
+          setShareWanted(false);
+        } else if (msg.op === 'hold') streamer.hold(msg.ms);
+        else streamer.refresh();
+      } else if (msg.type === 'next') goNext();
       else if (msg.type === 'prev') goPrev();
       else if (msg.type === 'goto') {
         handleIndexChange(Math.max(0, Math.min(pages.length - 1, msg.index)));
       } else if (msg.type === 'toggle-blackout') {
         setBlackout((cur) => (cur === msg.mode ? null : msg.mode));
+      } else if (msg.type === 'reset-timer') {
+        const now = Date.now();
+        setStartedAt(now);
+        setPageTimes(createPageTimes(now));
       } else if (msg.type === 'request-state') {
         send({ type: 'state', state: presenterStateRef.current });
       } else if (msg.type === 'switch-slide') {
         if (msg.slideId !== slideId) onSwitchSlide?.(msg.slideId);
       }
     },
-    [goNext, goPrev, handleIndexChange, pages.length, slideId, onSwitchSlide],
+    [goNext, goPrev, handleIndexChange, pages.length, slideId, onSwitchSlide, laserBus, streamer],
   );
 
-  const channel = usePresenterChannel(slideId ?? '__none__', (msg) => {
-    if (!controls) return;
-    handlePresenterCommand(msg, (m) => channel.send(m));
-  });
+  const channel = usePresenterChannel(
+    fullControls ? (slideId ?? '__none__') : '__none__',
+    (msg) => {
+      if (!fullControls) return;
+      handlePresenterCommand(msg, (m) => channel.send(m));
+    },
+  );
 
   useEffect(() => {
-    if (!controls || !channel.available) return;
+    if (!fullControls || !slideId || typeof BroadcastChannel === 'undefined') return;
+    setAudienceQr(null);
+    setAudienceQuestion(null);
+    const close = () => {
+      clearTimeout(qrTimer.current);
+      clearTimeout(questionTimer.current);
+      const session = new BroadcastChannel(`open-slide:presenter:${slideId}`);
+      session.postMessage({ type: 'projection-closed' });
+      session.close();
+    };
+    window.addEventListener('pagehide', close);
+    return () => {
+      window.removeEventListener('pagehide', close);
+      close();
+    };
+  }, [fullControls, slideId]);
+
+  useEffect(() => {
+    if (!fullControls || !channel.available) return;
     channel.send({ type: 'state', state: presenterState });
-  }, [controls, channel, presenterState]);
+  }, [fullControls, channel, presenterState]);
+
+  useEffect(() => {
+    if (streamer && channel.available) channel.send({ type: 'share-state', state: shareState });
+  }, [streamer, channel, shareState]);
+
+  useEffect(() => {
+    if (!streamer || !shareWanted) return;
+    const timer = setInterval(() => {
+      if (Date.now() - lastWant.current < 9000) return;
+      streamer.stop();
+      setShareWanted(false);
+    }, 3000);
+    return () => clearInterval(timer);
+  }, [streamer, shareWanted]);
+
+  useEffect(() => () => streamer?.stop(), [streamer]);
+
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const off = laserBus.subscribe((point) => {
+      if (!point) return;
+      setRemoteLaser(true);
+      clearTimeout(timer);
+      timer = setTimeout(() => setRemoteLaser(false), 1700);
+    });
+    return () => {
+      off();
+      clearTimeout(timer);
+    };
+  }, [laserBus]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -282,7 +498,7 @@ export function Player({
           e.preventDefault();
           if (overviewOpen) setOverviewOpen(false);
           if (helpOpen) setHelpOpen(false);
-        } else if (helpOpen && (e.key === '?' || e.key === 'h' || e.key === 'H')) {
+        } else if (fullControls && helpOpen && (e.key === '?' || e.key === 'h' || e.key === 'H')) {
           e.preventDefault();
           setHelpOpen(false);
         }
@@ -291,12 +507,12 @@ export function Player({
 
       // Esc → close blackout if any, otherwise exit fullscreen.
       if (e.key === 'Escape') {
-        if (controls && blackout) {
+        if (fullControls && blackout) {
           e.preventDefault();
           setBlackout(null);
           return;
         }
-        if (allowExit) onExit();
+        if (allowExit) requestExit();
         return;
       }
 
@@ -304,7 +520,7 @@ export function Player({
       const isPrev = isBackwardKey(e);
 
       if (isNext || isPrev) {
-        if (controls && blackout) setBlackout(null);
+        if (fullControls && blackout) setBlackout(null);
       }
 
       if (isNext) {
@@ -330,10 +546,23 @@ export function Player({
         return;
       }
 
-      if (!controls) return;
+      if (!hasControls) return;
       // Single-letter shortcuts only fire when no modifier is held — keeps
       // browser shortcuts (Cmd/Ctrl-something) from being hijacked.
       if (hasModifier(e)) return;
+
+      if (e.key === 'o' || e.key === 'O') {
+        e.preventDefault();
+        setOverviewOpen((v) => !v);
+        return;
+      }
+      if (e.key === 'f' || e.key === 'F') {
+        e.preventDefault();
+        toggleFullscreen();
+        return;
+      }
+
+      if (!fullControls) return;
 
       if (e.key === 'b' || e.key === 'B') {
         e.preventDefault();
@@ -341,9 +570,6 @@ export function Player({
       } else if (e.key === 'w' || e.key === 'W') {
         e.preventDefault();
         setBlackout((c) => (c === 'white' ? null : 'white'));
-      } else if (e.key === 'o' || e.key === 'O') {
-        e.preventDefault();
-        setOverviewOpen((v) => !v);
       } else if (e.key === 'l' || e.key === 'L') {
         e.preventDefault();
         setLaser((v) => !v);
@@ -358,16 +584,18 @@ export function Player({
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [
-    controls,
+    hasControls,
+    fullControls,
     overlayActive,
     overviewOpen,
     helpOpen,
     blackout,
     allowExit,
-    onExit,
+    requestExit,
     goNext,
     goPrev,
     handleIndexChange,
+    toggleFullscreen,
     pages.length,
     slideId,
   ]);
@@ -377,10 +605,10 @@ export function Player({
   // them — intentional so the deck stays clean during a talk.
   const pointerNearBottom = usePointerNearBottom(
     BAR_HOTZONE_PX,
-    controls && !overlayActive && !isMobile,
+    hasControls && !overlayActive && !isMobile,
   );
   const chromeVisible = overlayActive || (isMobile ? mobileChromeVisible : pointerNearBottom);
-  const idle = useIdle(IDLE_HIDE_MS, controls && !overlayActive);
+  const idle = useIdle(IDLE_HIDE_MS, hasControls && !overlayActive);
 
   useEffect(() => {
     if (!keyboardDriven) return;
@@ -389,8 +617,13 @@ export function Player({
     return () => window.removeEventListener('mousemove', clear);
   }, [keyboardDriven]);
 
+  const coveredByOverlay = chromeVisible || overlayActive || laser || remoteLaser || !!blackout;
+  useEffect(() => {
+    streamer?.setPaused(coveredByOverlay);
+  }, [streamer, coveredByOverlay]);
+
   const hideCursor =
-    controls &&
+    hasControls &&
     !isMobile &&
     (laser || keyboardDriven || (idle && !overlayActive && !pointerNearBottom));
 
@@ -399,32 +632,63 @@ export function Player({
       ref={setRoot}
       className={cn(
         'fixed inset-0 flex items-center justify-center overflow-hidden bg-black',
-        controls && 'select-none',
-        controls && (hideCursor ? 'cursor-none' : 'cursor-default'),
+        hasControls && 'select-none',
+        hasControls && (hideCursor ? 'cursor-none' : 'cursor-default'),
       )}
     >
-      <SlideCanvas flat design={design}>
-        {/* Keyed per deck so a presenter-driven deck switch cuts instead of
+      <div ref={nudgeRef} className="h-full w-full">
+        <SlideCanvas flat design={design}>
+          {/* Keyed per deck so a presenter-driven deck switch cuts instead of
             animating a transition between two unrelated decks. */}
-        <SlideTransitionLayer
-          key={slideId}
-          pages={pages}
-          index={index}
-          total={pages.length}
-          moduleTransition={transition}
-          disabled={prefersReducedMotion}
-          stepControllerRef={stepControllerRef}
-          entryDirection={entryDirection}
-          onStepAggregateChange={handleAggregateChange}
-        />
-      </SlideCanvas>
+          <SlideTransitionLayer
+            key={slideId}
+            pages={pages}
+            index={index}
+            total={pages.length}
+            moduleTransition={transition}
+            disabled={prefersReducedMotion}
+            stepControllerRef={stepControllerRef}
+            entryDirection={entryDirection}
+            onStepAggregateChange={handleAggregateChange}
+          />
+        </SlideCanvas>
+      </div>
 
-      {controls && (
+      {fullControls &&
+        streamer &&
+        shareWanted &&
+        shareState !== 'live' &&
+        shareState !== 'asking' &&
+        shareState !== 'unsupported' && <ShareBanner onShare={() => void streamer.request()} />}
+
+      {fullControls && audienceQr?.url && !blackout && (
+        <div
+          className={cn(
+            'pointer-events-none absolute inset-0 z-20 [container-type:size]',
+            audienceQr.style?.place === 'center' && 'bg-black/45',
+          )}
+        >
+          <AudienceQrCard
+            url={audienceQr.url}
+            style={audienceQr.style}
+            mode={audienceQr.mode}
+            accent={design?.palette.accent}
+          />
+        </div>
+      )}
+
+      {fullControls && audienceQuestion && !blackout && (
+        <PresentAudienceQuestion question={audienceQuestion} />
+      )}
+      {fullControls && <RemoteLaser bus={laserBus} target={laserTarget} />}
+
+      {hasControls && (
         <div data-osd-chrome style={{ display: 'contents' }}>
           <PresentProgressBar index={index} total={pages.length} visible={chromeVisible} />
-          <PresentBlackoutOverlay mode={blackout} />
+          {fullControls && <PresentBlackoutOverlay mode={blackout} />}
+          {fullControls && <PresentLastSlideHint shownAt={lastSlideHintAt} />}
           <PresentJumpInput pageCount={pages.length} onJump={handleIndexChange} />
-          <PresentLaserPointer enabled={laser} />
+          {fullControls && <PresentLaserPointer enabled={laser} />}
           <PresentControlBar
             tooltipContainer={rootEl}
             index={index}
@@ -435,6 +699,7 @@ export function Player({
             laser={laser}
             allowExit={allowExit}
             windowed={windowed}
+            visitorMode={isVisitor}
             onPrev={goPrev}
             onNext={goNext}
             onMobileInteraction={showMobileChrome}
@@ -444,7 +709,7 @@ export function Player({
             onPresenter={() => slideId && openPresenterWindow(slideId)}
             onToggleFullscreen={toggleFullscreen}
             onHelp={() => setHelpOpen(true)}
-            onExit={onExit}
+            onExit={requestExit}
           />
           <OverviewGrid
             pages={pages}
@@ -457,15 +722,19 @@ export function Player({
             moduleTransition={transition}
             tooltipContainer={rootEl}
           />
-          <PresentHelpOverlay open={helpOpen} onOpenChange={setHelpOpen} container={rootEl} />
+          {fullControls && (
+            <PresentHelpOverlay open={helpOpen} onOpenChange={setHelpOpen} container={rootEl} />
+          )}
         </div>
       )}
+
+      {fade && <PresentCurtain opaque={curtainOpaque} className="absolute z-[100]" />}
     </div>
   );
 }
 
-export function openPresenterWindow(slideId: string) {
+export function openPresenterWindow(slideId: string, live = false) {
   if (typeof window === 'undefined') return;
-  const url = `${import.meta.env.BASE_URL}s/${encodeURIComponent(slideId)}/presenter`;
+  const url = `${import.meta.env.BASE_URL}s/${encodeURIComponent(slideId)}/presenter${live ? '#live' : ''}`;
   window.open(url, `open-slide-presenter-${slideId}`, 'popup,width=1280,height=800');
 }

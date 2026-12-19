@@ -23,10 +23,20 @@ import {
   type TextEditStep,
 } from '@/lib/inspector/text-edit-timeline';
 import { type AddCommentInput, type SlideComment, useComments } from '@/lib/inspector/use-comments';
-import { type Edit, type EditOp, useEditor } from '@/lib/inspector/use-editor';
+import {
+  type BatchResponse,
+  type Edit,
+  type EditOp,
+  type SourceLocation,
+  type StructureEdit,
+  useEditor,
+} from '@/lib/inspector/use-editor';
+import { useStructureEditor } from '@/lib/inspector/use-structure-editor';
 import { useVisualEditor, type VisualEdit } from '@/lib/inspector/use-visual-editor';
+import { independentTargets } from '@/lib/inspector/visual-dom';
 import { isShortcutControlTarget, isTypingTarget } from '@/lib/keys';
 import { textDiff } from '@/lib/text-diff';
+import { createSaveQueue, createWriteLedger, trackWrite, useUnsavedSource } from '@/lib/unsaved';
 import { format, plural, useLocale } from '@/lib/use-locale';
 import { round2 } from '@/lib/utils';
 import { AssetPickerDialog } from './asset-picker-dialog';
@@ -40,6 +50,7 @@ export type SelectedTarget = {
 };
 
 const INSTANCE_ID_ATTR = 'data-slide-instance-id';
+const REMOVED_ATTR = 'data-osd-removed';
 
 function elementPath(root: Element, el: Element): number[] | null {
   const path: number[] = [];
@@ -80,8 +91,8 @@ type RevealTarget = {
   instanceId: string | null;
 };
 
-// Only the incoming layer carries it: an interrupted transition relabels and
-// remounts the outgoing one, so anything found there goes stale.
+// Only the incoming layer carries it: a page that is animating out is about
+// to unmount, so anything found there goes stale.
 const PAGE_LAYER_ATTR = 'data-osd-current-page';
 
 function captureRevealTarget(target: SelectedTarget): RevealTarget {
@@ -118,6 +129,8 @@ export type InlineEditTarget = SelectedTarget & {
   // Double-click entry selects the word under the caret; a single-click
   // switch from another editing session just places the caret.
   selectWord?: boolean;
+  // A freshly inserted text box opens with its placeholder selected.
+  selectAll?: boolean;
   // Distinguishes sessions on the same source loc (reused components render
   // several DOM instances of one loc), so each switch remounts the editor.
   session?: number;
@@ -126,7 +139,29 @@ export type InlineEditTarget = SelectedTarget & {
 export type InlineTextSelection = { start: number; end: number };
 type InlineStyleHandler = (ops: EditOp[]) => boolean;
 
-type AssetAttrOp = { assetPath: string; previewUrl: string };
+// Shared across providers so a save retried after its provider unmounted skips
+// properties that a newer provider has saved since.
+const editLedger = createWriteLedger();
+
+// `previewUrl` is what the attribute shows while unsaved (null removes it);
+// `write` is the op that saves it.
+type AttrOp = {
+  previewUrl: string | null;
+  write: Extract<EditOp, { kind: 'set-attr-asset' | 'set-animate' }>;
+};
+
+const ANIMATE_ATTR = 'data-animate';
+
+function setAttrPreview(el: HTMLElement, attr: string, value: string | null) {
+  if (value === null) el.removeAttribute(attr);
+  else el.setAttribute(attr, value);
+}
+
+function attrOpTarget(op: Extract<EditOp, { kind: 'set-attr-asset' | 'set-animate' }>) {
+  return op.kind === 'set-animate'
+    ? { attr: ANIMATE_ATTR, preview: op.value }
+    : { attr: op.attr, preview: op.previewUrl };
+}
 type Sequenced<T> = T & { seq: number };
 type StyleOp = { value: string | null; prevText?: string };
 
@@ -140,13 +175,14 @@ type Bucket = {
   // Style/attr ops stay shared because they edit the JSX definition.
   textEdits: Map<string, TextEditStep[]>;
   textTargets: Map<string, SelectedTarget & { pageIndex: number }>;
-  attrOps: Map<string, Sequenced<AssetAttrOp>>;
+  attrOps: Map<string, Sequenced<AttrOp>>;
   // Pre-edit snapshot of the DOM, captured the first time we touch
   // each style key / text / attribute. Used by `cancelEdits` to revert.
   origStyle: Map<string, string>;
   origTexts: Map<string /* instanceId */, { value: string }>;
   origHtmls: Map<string /* instanceId */, TextDomSnapshot>;
   origAttrs: Map<string, string | null>;
+  removed: boolean;
 };
 
 function createBucket(line: number, column: number): Bucket {
@@ -161,7 +197,24 @@ function createBucket(line: number, column: number): Bucket {
     origTexts: new Map(),
     origHtmls: new Map(),
     origAttrs: new Map(),
+    removed: false,
   };
+}
+
+function bucketIsEmpty(bucket: Bucket): boolean {
+  return (
+    bucket.styleOps.size === 0 &&
+    bucket.textEdits.size === 0 &&
+    bucket.attrOps.size === 0 &&
+    !bucket.removed
+  );
+}
+
+function hasBufferedOps(buckets: Map<string, Bucket>): boolean {
+  for (const b of buckets.values()) {
+    if (!bucketIsEmpty(b)) return true;
+  }
+  return false;
 }
 
 export type DomTextPart = {
@@ -341,7 +394,21 @@ function captureTextDom(
   el: HTMLElement,
   whiteSpace: WhiteSpaceResolver = computedWhiteSpace,
 ): TextDomSnapshot {
-  return { html: el.innerHTML, whiteSpaces: textSnapshotElements(el).map(whiteSpace) };
+  return {
+    html: htmlWithoutRemovalMarkers(el),
+    whiteSpaces: textSnapshotElements(el).map(whiteSpace),
+  };
+}
+
+// Removal markers are pending preview state; a snapshot that kept them would
+// re-hide a child on cancel, undo, or replay after its removal was dropped.
+function htmlWithoutRemovalMarkers(el: HTMLElement): string {
+  if (!el.querySelector(`[${REMOVED_ATTR}]`)) return el.innerHTML;
+  const clone = el.cloneNode(true) as HTMLElement;
+  for (const marked of clone.querySelectorAll(`[${REMOVED_ATTR}]`)) {
+    marked.removeAttribute(REMOVED_ATTR);
+  }
+  return clone.innerHTML;
 }
 
 function textEditHtml(snapshot: TextDomSnapshot, steps: TextEditStep[]): TextDomSnapshot {
@@ -371,6 +438,14 @@ function replayDomTextEdits(el: HTMLElement, snapshot: TextDomSnapshot, steps: T
 
 export type InspectorMode = 'preview' | 'edit' | 'comment';
 
+export type StructureRequest = { edits: StructureEdit[]; dryRun?: boolean };
+export type CreatedOptions = {
+  // The page the elements were created on; defaults to the visible one.
+  pageIndex?: number;
+  edit?: boolean;
+  onReady?: (targets: SelectedTarget[]) => void;
+};
+
 type InspectorCtx = {
   slideId: string;
   pageIndex: number;
@@ -394,6 +469,8 @@ type InspectorCtx = {
   setSelection: (targets: SelectedTarget[]) => void;
   bufferBatch: (edits: VisualEdit[], coalesceKey?: string) => void;
   visual: ReturnType<typeof useVisualEditor>;
+  structure: ReturnType<typeof useStructureEditor>;
+  removeElements: (targets: SelectedTarget[]) => void;
   selected: SelectedTarget | null;
   setSelected: (s: SelectedTarget | null) => void;
   inlineEdit: InlineEditTarget | null;
@@ -417,6 +494,7 @@ type InspectorCtx = {
   committing: boolean;
   openCrop: (anchor: HTMLImageElement) => void;
   openReplace: (anchor: HTMLElement) => void;
+  readOnly: boolean;
 };
 
 const Ctx = createContext<InspectorCtx | null>(null);
@@ -435,16 +513,22 @@ export function InspectorProvider({
   slideId,
   pageIndex,
   panelHidden = false,
+  readOnly = false,
   onPanelOpen,
+  revision,
   children,
 }: {
   slideId: string;
   pageIndex: number;
+  // Changes whenever the slide module reloads, which is when a written edit
+  // reaches the canvas.
+  revision?: unknown;
   panelHidden?: boolean;
+  readOnly?: boolean;
   onPanelOpen?: () => void;
   children: ReactNode;
 }) {
-  const [mode, setModeState] = useState<InspectorMode>(import.meta.env.DEV ? 'edit' : 'preview');
+  const [mode, setModeState] = useState<InspectorMode>(() => (readOnly ? 'preview' : 'edit'));
   const active = mode === 'edit';
   const commentMode = mode === 'comment';
   // Where Esc / toggling the comment tool off returns the user to.
@@ -495,7 +579,7 @@ export function InspectorProvider({
   );
   const [opsVersion, setOpsVersion] = useState(0);
   const { comments, error, add, update, remove } = useComments(slideId);
-  const { applyEdit, applyEdits } = useEditor(slideId);
+  const { applyEdit, applyBatch, restoreStructure } = useEditor(slideId);
   const history = useHistory();
 
   const pendingRef = useRef<Map<string, Bucket>>(new Map());
@@ -503,7 +587,8 @@ export function InspectorProvider({
     new WeakMap<HTMLElement, { text: string; html: TextDomSnapshot }>(),
   );
   const instanceCounterRef = useRef(0);
-  const pendingSeqRef = useRef(0);
+  const [commitQueue] = useState(createSaveQueue);
+  const commitFailureRef = useRef<string | null>(null);
   const [pendingCount, setPendingCount] = useState(0);
   const [committing, setCommitting] = useState(false);
   const [cropTarget, setCropTarget] = useState<{
@@ -535,9 +620,7 @@ export function InspectorProvider({
   const refreshCount = useCallback(() => {
     let n = 0;
     for (const b of pendingRef.current.values()) {
-      if (b.styleOps.size > 0 || b.textEdits.size > 0 || b.attrOps.size > 0) {
-        n++;
-      }
+      if (!bucketIsEmpty(b)) n++;
     }
     setPendingCount(n);
     setOpsVersion((v) => v + 1);
@@ -623,12 +706,16 @@ export function InspectorProvider({
         pendingRef.current.set(key, bucket);
       }
       const style = (anchor?.style ?? {}) as unknown as Record<string, string>;
+      // Every key is read before any is written: clearing a shorthand such as
+      // `background` also clears the longhands a later op in the batch sets.
       for (const op of ops) {
-        const seq = ++pendingSeqRef.current;
+        if (op.kind === 'set-style' && anchor && !bucket.origStyle.has(op.key)) {
+          bucket.origStyle.set(op.key, style[op.key] ?? '');
+        }
+      }
+      for (const op of ops) {
+        const seq = editLedger.next();
         if (op.kind === 'set-style') {
-          if (anchor && !bucket.origStyle.has(op.key)) {
-            bucket.origStyle.set(op.key, style[op.key] ?? '');
-          }
           bucket.styleOps.set(op.key, { value: op.value, prevText: op.prevText, seq });
           if (anchor?.isConnected) style[op.key] = op.value ?? '';
         } else if (op.kind === 'set-text-range-style' || op.kind === 'set-text') {
@@ -668,19 +755,16 @@ export function InspectorProvider({
                 steps,
               );
           }
-        } else if (op.kind === 'set-attr-asset') {
-          if (anchor && !bucket.origAttrs.has(op.attr)) {
+        } else if (op.kind === 'set-attr-asset' || op.kind === 'set-animate') {
+          const { attr, preview } = attrOpTarget(op);
+          if (anchor && !bucket.origAttrs.has(attr)) {
             bucket.origAttrs.set(
-              op.attr,
-              anchor.hasAttribute(op.attr) ? anchor.getAttribute(op.attr) : null,
+              attr,
+              anchor.hasAttribute(attr) ? anchor.getAttribute(attr) : null,
             );
           }
-          bucket.attrOps.set(op.attr, {
-            assetPath: op.assetPath,
-            previewUrl: op.previewUrl,
-            seq,
-          });
-          if (anchor?.isConnected) anchor.setAttribute(op.attr, op.previewUrl);
+          bucket.attrOps.set(attr, { previewUrl: preview, write: op, seq });
+          if (anchor?.isConnected) setAttrPreview(anchor, attr, preview);
         }
       }
       refreshCount();
@@ -706,7 +790,7 @@ export function InspectorProvider({
   type AttrSnap = {
     kind: 'attr';
     attr: string;
-    value: Sequenced<AssetAttrOp> | string | null;
+    value: Sequenced<AttrOp> | string | null;
     source: 'op' | 'orig' | 'dom-missing' | 'dom-present';
   };
   type Snap = StyleSnap | TextSnap | AttrSnap;
@@ -745,26 +829,27 @@ export function InspectorProvider({
             html: bucket?.origHtmls.get(instanceId),
             text: bucket?.origTexts.get(instanceId)?.value,
           });
-        } else if (op.kind === 'set-attr-asset') {
-          const prev = bucket?.attrOps.get(op.attr);
+        } else if (op.kind === 'set-attr-asset' || op.kind === 'set-animate') {
+          const { attr } = attrOpTarget(op);
+          const prev = bucket?.attrOps.get(attr);
           if (prev) {
-            snaps.push({ kind: 'attr', attr: op.attr, value: prev, source: 'op' });
-          } else if (bucket?.origAttrs.has(op.attr)) {
+            snaps.push({ kind: 'attr', attr, value: prev, source: 'op' });
+          } else if (bucket?.origAttrs.has(attr)) {
             snaps.push({
               kind: 'attr',
-              attr: op.attr,
-              value: bucket.origAttrs.get(op.attr) ?? null,
+              attr,
+              value: bucket.origAttrs.get(attr) ?? null,
               source: 'orig',
             });
-          } else if (anchor.hasAttribute(op.attr)) {
+          } else if (anchor.hasAttribute(attr)) {
             snaps.push({
               kind: 'attr',
-              attr: op.attr,
-              value: anchor.getAttribute(op.attr),
+              attr,
+              value: anchor.getAttribute(attr),
               source: 'dom-present',
             });
           } else {
-            snaps.push({ kind: 'attr', attr: op.attr, value: null, source: 'dom-missing' });
+            snaps.push({ kind: 'attr', attr, value: null, source: 'dom-missing' });
           }
         }
       }
@@ -817,9 +902,9 @@ export function InspectorProvider({
           }
         } else if (snap.kind === 'attr') {
           if (snap.source === 'op') {
-            const op = snap.value as Sequenced<AssetAttrOp>;
-            bucket.attrOps.set(snap.attr, { ...op, seq: ++pendingSeqRef.current });
-            if (sharedAnchor?.isConnected) sharedAnchor.setAttribute(snap.attr, op.previewUrl);
+            const op = snap.value as Sequenced<AttrOp>;
+            bucket.attrOps.set(snap.attr, { ...op, seq: editLedger.next() });
+            if (sharedAnchor?.isConnected) setAttrPreview(sharedAnchor, snap.attr, op.previewUrl);
           } else {
             bucket.attrOps.delete(snap.attr);
             const orig = bucket.origAttrs.get(snap.attr);
@@ -830,9 +915,7 @@ export function InspectorProvider({
           }
         }
       }
-      if (bucket.styleOps.size === 0 && bucket.textEdits.size === 0 && bucket.attrOps.size === 0) {
-        pendingRef.current.delete(key);
-      }
+      if (bucketIsEmpty(bucket)) pendingRef.current.delete(key);
       refreshCount();
     },
     [findAnchor, findTextAnchor, refreshCount],
@@ -944,6 +1027,60 @@ export function InspectorProvider({
     ],
   );
 
+  // Every DOM instance of the loc hides: removal edits the shared JSX, so
+  // `.map()` items and reused components all disappear on save.
+  const setRemovedRaw = useCallback(
+    (line: number, column: number, removed: boolean) => {
+      const key = `${line}:${column}`;
+      let bucket = pendingRef.current.get(key);
+      if (!bucket) {
+        if (!removed) return;
+        bucket = createBucket(line, column);
+        pendingRef.current.set(key, bucket);
+      }
+      bucket.removed = removed;
+      const root = document.querySelector<HTMLElement>('[data-inspector-root]');
+      for (const el of root?.querySelectorAll(`[data-slide-loc="${key}"]`) ?? []) {
+        el.toggleAttribute(REMOVED_ATTR, removed);
+      }
+      if (bucketIsEmpty(bucket)) pendingRef.current.delete(key);
+      refreshCount();
+    },
+    [refreshCount],
+  );
+
+  const removeElements = useCallback(
+    (targets: SelectedTarget[]) => {
+      if (committing) return;
+      const unique = new Map<string, SelectedTarget>();
+      for (const target of independentTargets(targets)) {
+        const hit = findSlideSource(target.anchor, slideId, { hostOnly: true }) ?? target;
+        const key = `${hit.line}:${hit.column}`;
+        if (!pendingRef.current.get(key)?.removed) unique.set(key, hit);
+      }
+      const removed = [...unique.values()];
+      if (!removed.length) return;
+      const reveal = removed.map(captureRevealTarget);
+      const apply = (value: boolean) => {
+        for (const target of removed) setRemovedRaw(target.line, target.column, value);
+      };
+      apply(true);
+      setSelection([]);
+      history.record({
+        pageIndex,
+        undo: () => {
+          apply(false);
+          revealTargets(reveal, pageIndex);
+        },
+        redo: () => {
+          apply(true);
+          setSelection([]);
+        },
+      });
+    },
+    [committing, slideId, setRemovedRaw, setSelection, history, pageIndex, revealTargets],
+  );
+
   const visual = useVisualEditor({
     active,
     inlineEditing: !!inlineEdit,
@@ -952,132 +1089,281 @@ export function InspectorProvider({
     selection,
     setSelection,
     bufferBatch,
+    removeElements,
   });
 
-  const commitEdits = useCallback(async () => {
-    const buckets = pendingRef.current;
-    if (buckets.size === 0) return;
-    type PendingItem = {
-      bucket: Bucket;
-      seq: number;
-      instanceId?: string;
-      edit: Edit;
-      onSuccess: (bucket: Bucket) => void;
-    };
-    const pending: PendingItem[] = [];
-    for (const bucket of buckets.values()) {
-      const { line, column, styleOps, textEdits, attrOps } = bucket;
-      for (const [k, op] of styleOps) {
-        pending.push({
-          bucket,
-          seq: op.seq,
-          edit: {
-            line,
-            column,
-            ops: [{ kind: 'set-style', key: k, value: op.value, prevText: op.prevText }],
-          },
-          onSuccess: (b) => {
-            b.styleOps.delete(k);
-            b.origStyle.delete(k);
-          },
-        });
-      }
-      for (const [attr, op] of attrOps) {
-        pending.push({
-          bucket,
-          seq: op.seq,
-          edit: {
-            line,
-            column,
-            ops: [
-              {
-                kind: 'set-attr-asset',
-                attr,
-                assetPath: op.assetPath,
-                previewUrl: op.previewUrl,
-              },
-            ],
-          },
-          onSuccess: (b) => {
-            b.attrOps.delete(attr);
-            b.origAttrs.delete(attr);
-          },
-        });
-      }
-      for (const [instanceId, steps] of textEdits) {
-        const target = bucket.textTargets.get(instanceId);
-        for (const step of steps) {
+  const writeEdits = useCallback(
+    async (structure?: StructureRequest): Promise<BatchResponse | null> => {
+      const buckets = pendingRef.current;
+      commitFailureRef.current = null;
+      if (buckets.size === 0 && !structure) return null;
+      const dryRun = structure?.dryRun ?? false;
+      type PendingItem = {
+        bucket: Bucket;
+        seq: number;
+        instanceId?: string;
+        property?: string;
+        edit: Edit;
+        onSuccess: (bucket: Bucket) => void;
+      };
+      const pending: PendingItem[] = [];
+      for (const bucket of buckets.values()) {
+        const { line, column, styleOps, textEdits, attrOps } = bucket;
+        // A dry run reads elements back, including ones a cut is about to remove.
+        if (bucket.removed && !dryRun) {
           pending.push({
             bucket,
-            seq: step.seq,
-            instanceId,
-            edit: {
-              line: target?.line ?? line,
-              column: target?.column ?? column,
-              ops: [step.op],
-            },
+            // Removals go last so edits inside the removed element don't fail
+            // with "target was removed by an earlier edit".
+            seq: Number.MAX_SAFE_INTEGER,
+            edit: { line, column, ops: [{ kind: 'remove-element' }] },
             onSuccess: (b) => {
-              const html = b.origHtmls.get(instanceId);
-              if (html !== undefined) b.origHtmls.set(instanceId, textEditHtml(html, [step]));
-              if (step.op.kind === 'set-text')
-                b.origTexts.set(instanceId, { value: step.op.value });
-              const remaining = (b.textEdits.get(instanceId) ?? []).filter(
-                (item) => item.seq !== step.seq,
-              );
-              if (remaining.length) b.textEdits.set(instanceId, remaining);
-              else b.textEdits.delete(instanceId);
+              b.removed = false;
             },
           });
         }
-      }
-    }
-    pending.sort((a, b) => a.seq - b.seq);
-    const lastTextEdit = new Map<string, number>();
-    for (const [index, item] of pending.entries()) {
-      if (!item.instanceId) continue;
-      item.edit.dependsOn = lastTextEdit.get(item.instanceId);
-      lastTextEdit.set(item.instanceId, index);
-    }
-    if (pending.length === 0) {
-      pendingRef.current = new Map();
-      setPendingCount(0);
-      history.clear();
-      return;
-    }
-    setCommitting(true);
-    try {
-      const results = await applyEdits(pending.map((p) => p.edit));
-      const failures: string[] = [];
-      for (let i = 0; i < results.length; i++) {
-        const item = pending[i];
-        const r = results[i];
-        const bucket = item.bucket;
-        if (r.ok) {
-          item.onSuccess(bucket);
-          if (
-            bucket.styleOps.size === 0 &&
-            bucket.textEdits.size === 0 &&
-            bucket.attrOps.size === 0
-          ) {
-            for (const [key, pendingBucket] of pendingRef.current) {
-              if (pendingBucket === bucket) pendingRef.current.delete(key);
-            }
+        for (const [k, op] of styleOps) {
+          pending.push({
+            bucket,
+            seq: op.seq,
+            property: `${slideId}\n${line}:${column}\nstyle:${k}`,
+            edit: {
+              line,
+              column,
+              ops: [{ kind: 'set-style', key: k, value: op.value, prevText: op.prevText }],
+            },
+            // An edit made while this save was in flight replaces the op under
+            // the same key; it stays pending, now on top of the saved value.
+            onSuccess: (b) => {
+              if (b.styleOps.get(k)?.seq !== op.seq) {
+                b.origStyle.set(k, op.value ?? '');
+                return;
+              }
+              b.styleOps.delete(k);
+              b.origStyle.delete(k);
+            },
+          });
+        }
+        for (const [attr, op] of attrOps) {
+          pending.push({
+            bucket,
+            seq: op.seq,
+            property: `${slideId}\n${line}:${column}\nattr:${attr}`,
+            edit: {
+              line,
+              column,
+              ops: [op.write],
+            },
+            onSuccess: (b) => {
+              if (b.attrOps.get(attr)?.seq !== op.seq) {
+                b.origAttrs.set(attr, op.previewUrl);
+                return;
+              }
+              b.attrOps.delete(attr);
+              b.origAttrs.delete(attr);
+            },
+          });
+        }
+        for (const [instanceId, steps] of textEdits) {
+          const target = bucket.textTargets.get(instanceId);
+          for (const step of steps) {
+            pending.push({
+              bucket,
+              seq: step.seq,
+              instanceId,
+              edit: {
+                line: target?.line ?? line,
+                column: target?.column ?? column,
+                ops: [step.op],
+              },
+              onSuccess: (b) => {
+                const html = b.origHtmls.get(instanceId);
+                if (html !== undefined) b.origHtmls.set(instanceId, textEditHtml(html, [step]));
+                if (step.op.kind === 'set-text')
+                  b.origTexts.set(instanceId, { value: step.op.value });
+                const remaining = (b.textEdits.get(instanceId) ?? []).filter(
+                  (item) => item.seq !== step.seq,
+                );
+                if (remaining.length) b.textEdits.set(instanceId, remaining);
+                else b.textEdits.delete(instanceId);
+              },
+            });
           }
-        } else {
-          failures.push(`line ${item.edit.line}: ${r.error ?? 'edit failed'}`);
         }
       }
-      refreshCount();
-      if (failures.length > 0) toast.error(`${t.inspector.saveFailed} ${failures.join('; ')}`);
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      toast.error(`${t.inspector.saveFailed} ${msg}`);
-      throw err;
-    } finally {
-      setCommitting(false);
-      history.clear();
-    }
-  }, [applyEdits, history, refreshCount, t]);
+      const settle = (item: PendingItem) => {
+        item.onSuccess(item.bucket);
+        if (item.property) editLedger.record(item.property, item.seq);
+        if (!bucketIsEmpty(item.bucket)) return;
+        for (const [key, pendingBucket] of pendingRef.current) {
+          if (pendingBucket === item.bucket) pendingRef.current.delete(key);
+        }
+      };
+      const writes = pending.filter((item) => {
+        if (!item.property || !editLedger.superseded(item.property, item.seq)) return true;
+        settle(item);
+        return false;
+      });
+      writes.sort((a, b) => a.seq - b.seq);
+      const lastTextEdit = new Map<string, number>();
+      for (const [index, item] of writes.entries()) {
+        if (!item.instanceId) continue;
+        item.edit.dependsOn = lastTextEdit.get(item.instanceId);
+        lastTextEdit.set(item.instanceId, index);
+      }
+      if (writes.length === 0 && buckets.size > 0 && !dryRun) {
+        pendingRef.current = new Map();
+        setPendingCount(0);
+        history.clear();
+      }
+      const extra = structure?.edits ?? [];
+      if (writes.length + extra.length === 0) return null;
+      let wrote = !dryRun;
+      if (!dryRun) setCommitting(true);
+      try {
+        const response = await applyBatch(
+          [...writes.map((p) => p.edit), ...extra],
+          structure ? { dryRun, atomic: !dryRun } : undefined,
+        );
+        const results = response.results.slice(0, writes.length);
+        const structureResults = { ...response, results: response.results.slice(writes.length) };
+        if (dryRun) return structureResults;
+        if (response.aborted) {
+          wrote = false;
+          const failed = response.results.find((result) => !result.ok);
+          toast.error(`${t.inspector.saveFailed} ${failed?.error ?? ''}`.trim());
+          return structureResults;
+        }
+        const failures: string[] = [];
+        for (let i = 0; i < results.length; i++) {
+          const item = writes[i];
+          const r = results[i];
+          if (r.ok) {
+            settle(item);
+          } else {
+            failures.push(`line ${item.edit.line}: ${r.error ?? 'edit failed'}`);
+          }
+        }
+        refreshCount();
+        if (failures.length > 0) {
+          commitFailureRef.current = `${t.inspector.saveFailed} ${failures.join('; ')}`;
+          toast.error(commitFailureRef.current);
+        }
+        return structureResults;
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        commitFailureRef.current = `${t.inspector.saveFailed} ${msg}`;
+        toast.error(commitFailureRef.current);
+        throw err;
+      } finally {
+        if (!dryRun) setCommitting(false);
+        if (wrote) history.clear();
+      }
+    },
+    [applyBatch, history, refreshCount, slideId, t],
+  );
+
+  // Two commits in flight would send the same buffered ops twice.
+  const commitEdits = useCallback(async () => {
+    await commitQueue.run(() => writeEdits());
+  }, [commitQueue, writeEdits]);
+
+  const runStructure = useCallback(
+    (request: StructureRequest) => commitQueue.run(() => writeEdits(request)),
+    [commitQueue, writeEdits],
+  );
+
+  // Swaps the whole file, so it waits its turn behind any save and holds the
+  // editor still until it lands.
+  const runRestore = useCallback(
+    (token: string, direction: 'undo' | 'redo') =>
+      commitQueue.run(async () => {
+        if (hasBufferedOps(pendingRef.current)) throw new Error(t.inspector.restoreBlocked);
+        setCommitting(true);
+        try {
+          await restoreStructure(token, direction);
+        } finally {
+          setCommitting(false);
+        }
+      }),
+    [commitQueue, restoreStructure, t],
+  );
+
+  const revisionRef = useRef(revision);
+  const createdRef = useRef<{
+    locs: SourceLocation[];
+    pageIndex: number;
+    seen: unknown;
+    options: CreatedOptions;
+  } | null>(null);
+  const startInlineEditRef = useRef<(target: InlineEditTarget) => void>(() => {});
+
+  const flushCreated = useCallback(() => {
+    const pending = createdRef.current;
+    if (!pending) return;
+    createdRef.current = null;
+    let attempts = 0;
+    const resolve = () => {
+      if (pending.pageIndex !== pageIndexRef.current) return;
+      const layer = document.querySelector(
+        `[data-inspector-root] [${PAGE_LAYER_ATTR}="${pending.pageIndex}"]`,
+      );
+      const targets = pending.locs.flatMap((loc) => {
+        const el = layer?.querySelector<HTMLElement>(
+          `[data-slide-loc="${loc.line}:${loc.column}"]`,
+        );
+        const hit = el && findSlideSource(el, slideId, { hostOnly: true });
+        return hit && hit.anchor === el ? [hit] : [];
+      });
+      if (targets.length < pending.locs.length && ++attempts < 30) {
+        requestAnimationFrame(resolve);
+        return;
+      }
+      if (!targets.length) return;
+      setSelection(targets);
+      if (pending.options.edit && targets.length === 1) {
+        startInlineEditRef.current({ ...targets[0], selectAll: true });
+      }
+      pending.options.onReady?.(targets);
+    };
+    resolve();
+  }, [slideId, setSelection]);
+
+  // Elements a write just created are selected once the reloaded module has
+  // rendered them; until then their locations still name older elements.
+  const selectCreated = useCallback(
+    (locs: SourceLocation[], seen: unknown, options: CreatedOptions = {}) => {
+      createdRef.current = {
+        locs,
+        pageIndex: options.pageIndex ?? pageIndexRef.current,
+        seen,
+        options,
+      };
+      if (revisionRef.current !== seen) flushCreated();
+    },
+    [flushCreated],
+  );
+
+  useEffect(() => {
+    revisionRef.current = revision;
+    if (createdRef.current && createdRef.current.seen !== revision) flushCreated();
+  }, [revision, flushCreated]);
+
+  const structure = useStructureEditor({
+    active,
+    inlineEditing: !!inlineEdit,
+    committing,
+    slideId,
+    pageIndex,
+    selection,
+    setSelection,
+    removeElements,
+    bufferBatch,
+    runStructure,
+    runRestore,
+    selectCreated,
+    revisionRef,
+  });
 
   const cancelEdits = useCallback(() => {
     if (pendingRef.current.size === 0) {
@@ -1107,11 +1393,22 @@ export function InspectorProvider({
         if (textEl?.isConnected) setEditableText(textEl, orig.value);
       }
     }
+    for (const el of root?.querySelectorAll(`[${REMOVED_ATTR}]`) ?? []) {
+      el.removeAttribute(REMOVED_ATTR);
+    }
     pendingRef.current = new Map();
     setPendingCount(0);
     setOpsVersion((version) => version + 1);
     history.clear();
   }, [history]);
+
+  // Rejects while any edit is still buffered, even when only some of them failed.
+  const saveEdits = async () => {
+    await commitEdits().catch(() => {});
+    if (hasBufferedOps(pendingRef.current)) {
+      throw new Error(commitFailureRef.current ?? t.inspector.saveFailed);
+    }
+  };
 
   // Auto-flush on inspector close and on route unmount so toggling
   // off or navigating away doesn't drop buffered edits. Failures are
@@ -1119,14 +1416,22 @@ export function InspectorProvider({
   // swallows the rethrown rejection.
   const commitRef = useRef(commitEdits);
   commitRef.current = commitEdits;
+  const saveRef = useRef(saveEdits);
+  saveRef.current = saveEdits;
   useEffect(() => {
     if (!active) commitRef.current().catch(() => {});
   }, [active]);
+  // Nothing else reports the edits once this unmounts.
   useEffect(() => {
-    return () => {
-      commitRef.current().catch(() => {});
-    };
+    return () => trackWrite(pendingRef, () => saveRef.current());
   }, []);
+
+  useUnsavedSource({
+    kind: 'draft',
+    dirty: () => commitQueue.busy() || hasBufferedOps(pendingRef.current),
+    save: saveEdits,
+    discard: cancelEdits,
+  });
 
   // Re-apply buffered ops onto any `[data-slide-loc]` element that gets
   // (re)mounted in the slide canvas. Without this, navigating to a
@@ -1148,8 +1453,9 @@ export function InspectorProvider({
         if (style[key] !== v) style[key] = v;
       }
       for (const [attr, op] of bucket.attrOps) {
-        if (el.getAttribute(attr) !== op.previewUrl) el.setAttribute(attr, op.previewUrl);
+        if (el.getAttribute(attr) !== op.previewUrl) setAttrPreview(el, attr, op.previewUrl);
       }
+      if (bucket.removed && !el.hasAttribute(REMOVED_ATTR)) el.setAttribute(REMOVED_ATTR, '');
     };
 
     let observer: MutationObserver | null = null;
@@ -1271,8 +1577,20 @@ export function InspectorProvider({
     return () => observer.disconnect();
   }, [selection, setSelection, slideId]);
 
+  useEffect(() => {
+    if (readOnly && mode === 'edit') {
+      setModeState('preview');
+      setSelected(null);
+      setInlineEdit(null);
+    }
+  }, [readOnly, mode, setSelected]);
+
   const setMode = useCallback(
     (next: InspectorMode) => {
+      if (readOnly && next === 'edit') {
+        toast.info('Sign in as the slide owner to edit.');
+        return;
+      }
       if (next === mode) return;
       if (next === 'comment' && mode !== 'comment') modeBeforeCommentRef.current = mode;
       if (mode === 'edit') {
@@ -1281,22 +1599,24 @@ export function InspectorProvider({
       }
       setModeState(next);
     },
-    [mode, setSelected],
+    [mode, readOnly, setSelected],
   );
 
   const toggle = useCallback(() => {
+    if (readOnly) return;
     setMode(active ? 'preview' : 'edit');
-  }, [active, setMode]);
+  }, [active, readOnly, setMode]);
 
   const exitCommentMode = useCallback(() => {
     if (commentMode) setMode(modeBeforeCommentRef.current);
   }, [commentMode, setMode]);
 
   const togglePanel = useCallback(() => {
+    if (readOnly) return;
     setPanelOpen(!active || panelHidden || !panelOpen);
     setMode('edit');
     onPanelOpen?.();
-  }, [active, panelHidden, panelOpen, onPanelOpen, setMode]);
+  }, [active, panelHidden, panelOpen, onPanelOpen, readOnly, setMode]);
 
   const cancel = useCallback(() => {
     setSelected(null);
@@ -1305,6 +1625,7 @@ export function InspectorProvider({
   const inlineEditSessionRef = useRef(0);
   const startInlineEdit = useCallback(
     (target: InlineEditTarget) => {
+      if (readOnly) return;
       inlineBaselinesRef.current.set(target.anchor, {
         text: readEditableText(target.anchor),
         html: captureTextDom(target.anchor),
@@ -1313,8 +1634,10 @@ export function InspectorProvider({
       setSelection([{ line: target.line, column: target.column, anchor: target.anchor }]);
       setInlineEdit({ ...target, session: ++inlineEditSessionRef.current });
     },
-    [setSelection],
+    [readOnly, setSelection],
   );
+
+  startInlineEditRef.current = startInlineEdit;
 
   const stopInlineEdit = useCallback(() => {
     setInlineEdit(null);
@@ -1339,7 +1662,6 @@ export function InspectorProvider({
   }, []);
 
   useEffect(() => {
-    if (import.meta.env.PROD) return;
     const onKey = (e: KeyboardEvent) => {
       if (
         e.defaultPrevented ||
@@ -1354,7 +1676,7 @@ export function InspectorProvider({
         return;
       if (e.key === 'i' || e.key === 'I') {
         e.preventDefault();
-        togglePanel();
+        if (!readOnly) togglePanel();
       } else if (e.key === 'c' || e.key === 'C') {
         e.preventDefault();
         if (commentMode) exitCommentMode();
@@ -1364,12 +1686,12 @@ export function InspectorProvider({
         setMode('preview');
       } else if (e.key === 'e' || e.key === 'E') {
         e.preventDefault();
-        setMode('edit');
+        if (!readOnly) setMode('edit');
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [togglePanel, commentMode, exitCommentMode, setMode]);
+  }, [readOnly, togglePanel, commentMode, exitCommentMode, setMode]);
 
   const openCrop = useCallback((anchor: HTMLImageElement) => {
     const loc = anchor.dataset.slideLoc;
@@ -1415,6 +1737,8 @@ export function InspectorProvider({
       setSelection,
       bufferBatch,
       visual,
+      structure,
+      removeElements,
       selected,
       setSelected,
       inlineEdit,
@@ -1433,6 +1757,7 @@ export function InspectorProvider({
       committing,
       openCrop,
       openReplace,
+      readOnly,
     }),
     [
       slideId,
@@ -1457,6 +1782,8 @@ export function InspectorProvider({
       setSelected,
       bufferBatch,
       visual,
+      structure,
+      removeElements,
       selected,
       inlineEdit,
       inlineSelection,
@@ -1473,6 +1800,7 @@ export function InspectorProvider({
       committing,
       openCrop,
       openReplace,
+      readOnly,
     ],
   );
 
@@ -1607,8 +1935,8 @@ function parsePercent(s: string, fallback: number): number {
 
 export function InspectModeSwitcher() {
   const t = useLocale();
-  const { mode, setMode, comments } = useInspector();
-  if (import.meta.env.PROD) return null;
+  const { mode, setMode, comments, readOnly } = useInspector();
+  if (readOnly) return null;
   const items: { value: InspectorMode; label: string; shortcut: string; icon: ReactNode }[] = [
     { value: 'preview', label: t.inspector.previewMode, shortcut: 'V', icon: <Eye /> },
     { value: 'edit', label: t.inspector.editMode, shortcut: 'E', icon: <Pencil /> },
@@ -1670,8 +1998,8 @@ export function InspectModeSwitcher() {
 
 export function InspectPanelButton() {
   const t = useLocale();
-  const { active, panelOpen, panelHidden, togglePanel } = useInspector();
-  if (import.meta.env.PROD) return null;
+  const { active, panelOpen, panelHidden, togglePanel, readOnly } = useInspector();
+  if (readOnly) return null;
   const pressed = active && panelOpen && !panelHidden;
   return (
     <Button

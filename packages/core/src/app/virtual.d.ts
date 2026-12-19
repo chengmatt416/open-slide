@@ -39,6 +39,8 @@ declare module 'virtual:open-slide/themes' {
     id: string;
     name: string;
     description: string;
+    mode: 'dark' | 'light' | null;
+    file: string;
     body: string;
     hasDemo: boolean;
   };
@@ -48,4 +50,10 @@ declare module 'virtual:open-slide/themes' {
     default: Page[];
     design?: DesignSystem;
   }>;
+}
+
+declare module 'virtual:open-slide/gpu' {
+  import type { GpuRuntime } from './lib/animation/gpu';
+
+  export const gpuRuntime: GpuRuntime | null;
 }

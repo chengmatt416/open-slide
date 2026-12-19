@@ -2,6 +2,7 @@ import { Menu } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Outlet, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
+import { AuthWidget } from '@/components/auth/auth-widget';
 import { LanguageToggle } from '@/components/language-toggle';
 import { ThemeToggle } from '@/components/theme-toggle';
 import {
@@ -19,13 +20,15 @@ import { CommandMenuTrigger } from '../components/command/command-menu';
 import { HomeCommandMenu } from '../components/command/home-command-menu';
 import { SystemViewIcon } from '../components/sidebar/folder-item';
 import { ALL_SLIDES_ID, ASSETS_ID, Sidebar, THEMES_ID } from '../components/sidebar/sidebar';
+import type { CreateDeckParams } from '../lib/compose/client';
 import type { FoldersManifest } from '../lib/sdk';
-import { slideIds } from '../lib/slides';
+import { slideCreatedAt, slideIds } from '../lib/slides';
 import { themes as themeRegistry } from '../lib/themes';
 
 export type HomeOutletContext = {
   manifest: FoldersManifest;
   loading: boolean;
+  userSlideIds: string[];
   draftSlides: string[];
   slidesByFolder: Record<string, string[]>;
   /** Selected view id: ALL_SLIDES_ID, DRAFT_ID, a folder id, THEMES_ID, or ASSETS_ID. */
@@ -33,10 +36,14 @@ export type HomeOutletContext = {
   selectFolder: (id: string) => void;
   reportTitle: (slideId: string, title: string) => void;
   titleMap: Record<string, string>;
+  createdAtMap: Record<string, number>;
+  slidesVersion: number;
   assign: (slideId: string, folderId: string | null) => Promise<void>;
   renameSlide: (slideId: string, name: string) => Promise<void>;
   duplicateSlide: (slideId: string, newId?: string) => Promise<string>;
   deleteSlide: (slideId: string) => Promise<void>;
+  createSlide: (params: CreateDeckParams) => Promise<string>;
+  refreshSlides: () => Promise<void>;
 };
 
 function pathToSelectedId(pathname: string, search: URLSearchParams): string {
@@ -48,6 +55,7 @@ function pathToSelectedId(pathname: string, search: URLSearchParams): string {
 export function HomeShell() {
   const {
     manifest,
+    userSlides,
     loading,
     create,
     update,
@@ -57,7 +65,14 @@ export function HomeShell() {
     renameSlide,
     duplicateSlide,
     deleteSlide,
+    createSlide,
+    refresh,
   } = useFolders();
+  const [slidesVersion, setSlidesVersion] = useState(0);
+  const refreshSlides = useCallback(async () => {
+    await refresh();
+    setSlidesVersion((v) => v + 1);
+  }, [refresh]);
   const navigate = useNavigate();
   const location = useLocation();
   const [searchParams] = useSearchParams();
@@ -79,6 +94,34 @@ export function HomeShell() {
     );
   }, []);
 
+  const effectiveSlideIds = useMemo(() => {
+    if (userSlides !== null) {
+      return userSlides.map((s) => s.id);
+    }
+    return slideIds;
+  }, [userSlides]);
+
+  const createdAtMap = useMemo(() => {
+    const merged: Record<string, number> = { ...slideCreatedAt };
+    if (userSlides) {
+      for (const s of userSlides) {
+        const ms = Date.parse(s.createdAt);
+        if (Number.isFinite(ms)) merged[s.id] = ms;
+      }
+    }
+    return merged;
+  }, [userSlides]);
+
+  useEffect(() => {
+    if (userSlides) {
+      const map: Record<string, string> = {};
+      for (const s of userSlides) {
+        if (s.title) map[s.id] = s.title;
+      }
+      setTitleMap((prev) => ({ ...prev, ...map }));
+    }
+  }, [userSlides]);
+
   const selectFolder = useCallback(
     (id: string) => {
       if (id === THEMES_ID) navigate('/themes', { replace: true });
@@ -96,7 +139,7 @@ export function HomeShell() {
     const byFolder: Record<string, string[]> = {};
     const draft: string[] = [];
     const known = new Set(manifest.folders.map((f) => f.id));
-    for (const id of slideIds) {
+    for (const id of effectiveSlideIds) {
       const folderId = manifest.assignments[id];
       if (folderId && known.has(folderId)) {
         byFolder[folderId] ??= [];
@@ -106,7 +149,7 @@ export function HomeShell() {
       }
     }
     return { draftSlides: draft, slidesByFolder: byFolder };
-  }, [manifest]);
+  }, [manifest, effectiveSlideIds]);
 
   const countFor = (folderId: string | null) =>
     folderId === null ? draftSlides.length : (slidesByFolder[folderId]?.length ?? 0);
@@ -132,16 +175,21 @@ export function HomeShell() {
   const ctx: HomeOutletContext = {
     manifest,
     loading,
+    userSlideIds: effectiveSlideIds,
     draftSlides,
     slidesByFolder,
     selectedId,
     selectFolder,
     reportTitle,
     titleMap,
+    createdAtMap,
+    slidesVersion,
     assign,
     renameSlide,
     duplicateSlide,
     deleteSlide,
+    createSlide,
+    refreshSlides,
   };
 
   return (
@@ -150,7 +198,7 @@ export function HomeShell() {
         <Sidebar
           folders={manifest.folders}
           countFor={countFor}
-          allCount={slideIds.length}
+          allCount={effectiveSlideIds.length}
           themesCount={themeRegistry.length}
           assetsCount={globalAssets.length}
           selectedId={selectedId}
@@ -187,6 +235,7 @@ export function HomeShell() {
             <h1 className="font-heading text-lg font-bold tracking-tight">{t.home.appTitle}</h1>
             <div className="-mr-1.5 flex items-center gap-0.5">
               <CommandMenuTrigger onClick={openCommandMenu} />
+              <AuthWidget compact />
               <LanguageToggle />
               <ThemeToggle />
               <DropdownMenu>
@@ -212,7 +261,7 @@ export function HomeShell() {
                   >
                     <SystemViewIcon kind="all" className="text-muted-foreground" />
                     <span className="flex-1 truncate">{t.home.slides}</span>
-                    <span className="folio">{pad2(slideIds.length)}</span>
+                    <span className="folio">{pad2(effectiveSlideIds.length)}</span>
                   </DropdownMenuItem>
                   <DropdownMenuItem
                     onClick={() => selectFolder(THEMES_ID)}
@@ -222,16 +271,14 @@ export function HomeShell() {
                     <span className="flex-1 truncate">{t.home.themes}</span>
                     <span className="folio">{pad2(themeRegistry.length)}</span>
                   </DropdownMenuItem>
-                  {import.meta.env.DEV && (
-                    <DropdownMenuItem
-                      onClick={() => selectFolder(ASSETS_ID)}
-                      className={cn(selectedId === ASSETS_ID && 'bg-muted text-foreground')}
-                    >
-                      <SystemViewIcon kind="assets" className="text-muted-foreground" />
-                      <span className="flex-1 truncate">{t.home.assets}</span>
-                      <span className="folio">{pad2(globalAssets.length)}</span>
-                    </DropdownMenuItem>
-                  )}
+                  <DropdownMenuItem
+                    onClick={() => selectFolder(ASSETS_ID)}
+                    className={cn(selectedId === ASSETS_ID && 'bg-muted text-foreground')}
+                  >
+                    <SystemViewIcon kind="assets" className="text-muted-foreground" />
+                    <span className="flex-1 truncate">{t.home.assets}</span>
+                    <span className="folio">{pad2(globalAssets.length)}</span>
+                  </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
             </div>

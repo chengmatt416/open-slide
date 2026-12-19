@@ -1144,3 +1144,105 @@ describe('applyEdit / replace-placeholder-with-image', () => {
     expect(r.error).toMatch(/\.\/assets\//);
   });
 });
+
+describe('applyEdit / remove-element', () => {
+  const remove = [{ kind: 'remove-element' as const }];
+
+  it('drops a JSX child together with its line', () => {
+    const src = [
+      'export default [() => (',
+      '  <div>',
+      '    <h1>Title</h1>',
+      '    <p>Body</p>',
+      '  </div>',
+      ')];',
+      '',
+    ].join('\n');
+    const r = applyEdit(src, 3, 4, remove);
+    if (!r.ok) throw new Error(`expected ok, got ${r.error}`);
+    expect(r.source).toBe(
+      ['export default [() => (', '  <div>', '    <p>Body</p>', '  </div>', ')];', ''].join('\n'),
+    );
+  });
+
+  it('removes a multi-line child', () => {
+    const src = [
+      'export default [() => (',
+      '  <div>',
+      '    <section style={{ color: "red" }}>',
+      '      <span>a</span>',
+      '    </section>',
+      '    <p>Body</p>',
+      '  </div>',
+      ')];',
+      '',
+    ].join('\n');
+    const r = applyEdit(src, 3, 4, remove);
+    if (!r.ok) throw new Error(`expected ok, got ${r.error}`);
+    expect(r.source).toBe(
+      ['export default [() => (', '  <div>', '    <p>Body</p>', '  </div>', ')];', ''].join('\n'),
+    );
+  });
+
+  it('keeps surrounding inline text', () => {
+    const src = 'export default [() => <p>Hello <b>big</b> world</p>];\n';
+    const r = applyEdit(src, 1, 31, remove);
+    if (!r.ok) throw new Error(`expected ok, got ${r.error}`);
+    expect(r.source).toBe('export default [() => <p>Hello  world</p>];\n');
+  });
+
+  it('replaces an expression-position element with null', () => {
+    const src = 'export default [() => (\n  <div>{show && <b>x</b>}</div>\n)];\n';
+    const r = applyEdit(src, 2, 16, remove);
+    if (!r.ok) throw new Error(`expected ok, got ${r.error}`);
+    expect(r.source).toBe('export default [() => (\n  <div>{show && null}</div>\n)];\n');
+  });
+
+  it('refuses to guess an enclosing element for an inexact location', () => {
+    const src = 'export default [() => (\n  <div>{show && <b>x</b>}</div>\n)];\n';
+    const r = applyEdit(src, 2, 15, remove);
+    expect(r.ok).toBe(false);
+  });
+
+  it('replaces a returned root element with null', () => {
+    const src = 'export default [() => (\n  <div>hi</div>\n)];\n';
+    const r = applyEdit(src, 2, 2, remove);
+    if (!r.ok) throw new Error(`expected ok, got ${r.error}`);
+    expect(r.source).toBe('export default [() => (\n  null\n)];\n');
+  });
+});
+
+describe('applyEdit / set-animate', () => {
+  const at = (tag: string) => ['export default [() => (', tag, ')];', ''].join('\n');
+  const run = (src: string, value: string | null) =>
+    applyEdit(src, 2, 0, [{ kind: 'set-animate', value }]);
+
+  it('adds, replaces and removes data-animate', () => {
+    const added = run(at('<h1 className="t">Hi</h1>'), 'fly-in from=left');
+    if (!added.ok) throw new Error(added.error);
+    expect(added.source).toContain('<h1 className="t" data-animate="fly-in from=left">Hi</h1>');
+
+    const replaced = run(added.source, 'fade; pulse trigger=after');
+    if (!replaced.ok) throw new Error(replaced.error);
+    expect(replaced.source).toContain(
+      '<h1 className="t" data-animate="fade; pulse trigger=after">',
+    );
+
+    const removed = run(replaced.source, null);
+    if (!removed.ok) throw new Error(removed.error);
+    expect(removed.source).toContain('<h1 className="t">Hi</h1>');
+  });
+
+  it('lands after a spread so it overrides animate()', () => {
+    const r = run(at("<p {...animate('fade')}>Hi</p>"), 'zoom');
+    if (!r.ok) throw new Error(r.error);
+    expect(r.source).toContain(`<p {...animate('fade')} data-animate="zoom">`);
+    const removed = run(at("<p {...animate('fade')}>Hi</p>"), null);
+    expect(removed).toMatchObject({ ok: false, error: 'animation is set in code' });
+  });
+
+  it('rejects values that could break out of the attribute', () => {
+    expect(run(at('<p>Hi</p>'), 'fade" onClick="x')).toMatchObject({ ok: false });
+    expect(run(at('<p>Hi</p>'), 'fade}{x')).toMatchObject({ ok: false });
+  });
+});

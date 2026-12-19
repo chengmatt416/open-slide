@@ -1,0 +1,24 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "open-slide",
+  "main": "worker/index.ts",
+  "compatibility_date": "2026-10-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "assets": {
+    "directory": "apps/demo/dist",
+    "binding": "ASSETS",
+    "run_worker_first": true
+  },
+  "browser": { "binding": "BROWSER" },
+  "vars": { "OPENROUTER_MODEL": "z-ai/glm-5.3-flash", "COMPOSE_AI_DAILY_LIMIT": "30" },
+  "durable_objects": {
+    "bindings": [{ "name": "LIVE_SESSIONS", "class_name": "LiveSession" }]
+  },
+  "migrations": [{ "tag": "live-v1", "new_sqlite_classes": ["LiveSession"] }],
+  "kv_namespaces": [
+    {
+      "binding": "OPENSLIDE_KV",
+      "id": "3522e186254a4fffa26b78e36ed491c2"
+    }
+  ]
+}

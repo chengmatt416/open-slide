@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
+import { getAuthHeaders } from '@/components/auth/auth-context';
+import { publishSlideUpdate } from './slide-update';
 import { changedSlideIds } from './slides';
 
 export const GLOBAL_ASSET_SCOPE = '@global';
@@ -30,10 +32,9 @@ export async function uploadAsset(
   const qs = opts.overwrite ? '?overwrite=1' : '';
   return fetch(`/__assets/${slideId}/${encodeURIComponent(file.name)}${qs}`, {
     method: 'POST',
-    headers: {
+    headers: getAuthHeaders({
       'content-type': file.type || 'application/octet-stream',
-      'content-length': String(file.size),
-    },
+    }),
     body: file,
   });
 }
@@ -65,9 +66,10 @@ export async function revertAssetUsage(
 ): Promise<{ ok: boolean; status: number }> {
   const res = await fetch('/__edit/revert-asset', {
     method: 'POST',
-    headers: { 'content-type': 'application/json' },
+    headers: getAuthHeaders({ 'content-type': 'application/json' }),
     body: JSON.stringify({ slideId, assetPath }),
   });
+  if(res.ok)publishSlideUpdate(await res.json());
   return { ok: res.ok, status: res.status };
 }
 
@@ -205,7 +207,7 @@ export type UseAssetsResult = {
 const NOOP_RESULT = { ok: false, status: 0 } as const;
 
 export function useAssets(slideId: string): UseAssetsResult {
-  const available = import.meta.env.DEV;
+  const available = true;
   const [assets, setAssets] = useState<AssetEntry[]>([]);
   const [loading, setLoading] = useState(available);
 

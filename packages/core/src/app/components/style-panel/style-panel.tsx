@@ -1,5 +1,11 @@
 import { Palette, Shuffle, X } from 'lucide-react';
-import { ColorField, Field, NumberField, Section } from '@/components/panel/panel-fields';
+import {
+  ColorField,
+  FIELD_FILL,
+  Field,
+  NumberField,
+  Section,
+} from '@/components/panel/panel-fields';
 import { PanelShell } from '@/components/panel/panel-shell';
 import { useLocale } from '@/lib/use-locale';
 import { cn } from '@/lib/utils';
@@ -191,7 +197,6 @@ export function DesignToggleButton({
   onToggle: () => void;
 }) {
   const t = useLocale();
-  if (import.meta.env.PROD) return null;
   return (
     <Button
       size="sm"
@@ -233,7 +238,7 @@ function FontField({
           if (typeof v === 'string' && v !== '__custom__') onChange(v);
         }}
       >
-        <SelectTrigger size="sm" className="flex-1 text-xs">
+        <SelectTrigger size="sm" className={cn('min-w-0 flex-1 text-xs', FIELD_FILL)}>
           <SelectValue />
         </SelectTrigger>
         <SelectContent>
@@ -287,6 +292,8 @@ function SliderField({
         max={max}
         step={step}
         suffix={suffix}
+        label={label}
+        className="w-16 shrink-0"
       />
     </Field>
   );

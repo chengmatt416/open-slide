@@ -1,5 +1,7 @@
+import { zipSync } from 'fflate';
 import { downloadBlob } from './dom';
 import { CANVAS_HEIGHT, CANVAS_WIDTH, type SlideModule } from './sdk';
+import { resolveTransition } from './transition';
 
 const CAPTURE_CLASS = 'os-pptx-capture';
 const CAPTURE_PIXEL_RATIO = 2;
@@ -20,23 +22,24 @@ export type PptxExportProgress = {
 type ProgressFn = (progress: PptxExportProgress) => void;
 
 async function loadPipeline() {
-  const [render, measure, images, raster, color, ooxml, fflate] = await Promise.all([
+  const [render, measure, images, raster, color, ooxml, transition] = await Promise.all([
     import('./pptx/render'),
     import('./pptx/measure'),
     import('./pptx/images'),
     import('./pptx/raster'),
     import('./pptx/color'),
     import('./pptx/ooxml'),
-    import('fflate'),
+    import('./pptx/transition'),
   ]);
   return {
+    ...transition,
     ...render,
     ...measure,
     ...images,
     ...raster,
     ...color,
     ...ooxml,
-    zipSync: fflate.zipSync,
+    zipSync,
   };
 }
 
@@ -73,15 +76,15 @@ export async function exportSlideAsPptx(
     const slides = [];
     for (let i = 0; i < mounted.frames.length; i++) {
       const frame = mounted.frames[i];
-      slides.push(
-        await lib.measurePage({
-          frame,
-          notes: slide.notes?.[i]?.trim() || null,
-          images,
-          rasterizer: new lib.Rasterizer(frame),
-          color,
-        }),
-      );
+      const scene = await lib.measurePage({
+        frame,
+        notes: slide.notes?.[i]?.trim() || null,
+        images,
+        rasterizer: new lib.Rasterizer(frame),
+        color,
+      });
+      scene.transition = lib.sceneTransition(resolveTransition(pages, i, slide.transition));
+      slides.push(scene);
       onProgress?.({
         phase: 'processing',
         current: i + 1,
@@ -131,6 +134,7 @@ export async function exportSlideAsImagePptx(
       const imageId = images.add(new Uint8Array(await blob.arrayBuffer()), 'png');
       slides.push({
         background: null,
+        transition: lib.sceneTransition(resolveTransition(pages, i, slide.transition)),
         notes: slide.notes?.[i]?.trim() || null,
         nodes: [
           {

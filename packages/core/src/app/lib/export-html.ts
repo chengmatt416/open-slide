@@ -1,3 +1,4 @@
+import { zipSync } from 'fflate';
 import { createElement } from 'react';
 import { createRoot } from 'react-dom/client';
 import { designToCssVars } from './design';
@@ -57,7 +58,6 @@ export async function exportSlideAsHtml(slide: SlideModule, slideId: string): Pr
     return;
   }
 
-  const { zipSync } = await import('fflate');
   const zipTree: Record<string, Uint8Array | Record<string, Uint8Array>> = {
     [`${slideId}.html`]: htmlBytes,
     assets: {},

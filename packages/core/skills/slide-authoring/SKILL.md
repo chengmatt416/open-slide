@@ -25,6 +25,7 @@ Each framework primitive has a full reference file under `references/` in this s
 | Webfonts | loading any non-system font | `references/webfonts.md` |
 | `useSlidePageNumber()` | rendering a page-number footer | `references/page-numbers.md` |
 | `<Steps>` / `<Step>` | staging a page's reveal | `references/steps.md` |
+| `data-animate` / `animate()` | PowerPoint-style element animations | `references/animations.md` |
 | `SlideTransition` | declaring any enter/exit animation | `references/transitions.md` |
 | `MorphElement` + `morph` | morphing a shared element across pages | `references/morph.md` |
 
@@ -78,6 +79,18 @@ Pause for questions before moving on.`,
 - Use `undefined` for a page with no notes; trailing `undefined` entries can be dropped.
 - When you add, remove, or reorder pages, re-align `notes` in the same edit — a shifted index silently attaches the wrong script to every page after it.
 - Write notes as something to *say*, not a summary of what's on screen: openers, transitions, numbers to cite, timing cues.
+
+## Time budget (`durations` export)
+
+An optional `durations` export budgets seconds per page, index-aligned with the default page array like `notes`. The presenter view times each page against it and turns red when a page runs over.
+
+```tsx
+export const durations: (number | undefined)[] = [30, undefined, 120];
+```
+
+- Plain numbers in **seconds**. Use `undefined` for a page with no budget; trailing `undefined` entries can be dropped.
+- Only add it when the user asks for timing / pacing, or gives a total talk length to split across pages.
+- Re-align it together with `notes` whenever pages are added, removed, or reordered.
 
 ## Editing an existing slide
 
@@ -271,6 +284,10 @@ If a footer shows the current page (`03 / 12`), read it from `useSlidePageNumber
 Reveal a page one beat at a time: wrap deferred parts in `<Step>`, the group in `<Steps>`; each `→` reveals the next step. Use it when the *order* of ideas is the point — not reflexively on every page. Two rules are load-bearing: `<Step>` must be a **direct child** of `<Steps>` (otherwise it silently renders fully revealed), and a page must still read as complete when jumped to via the overview grid (jumping in shows all steps revealed).
 
 Read `references/steps.md` before authoring a stepped page — it covers composition order across multiple `<Steps>` blocks, the "headline always, body in turn" pattern, and entry-direction behavior. If `slides/build-on-reveal/` exists in this project, it is the canonical worked example.
+
+## Element animations (`data-animate`)
+
+For PowerPoint-style effects on individual elements (fly in, wipe, pulse, fade out, move, and shader effects such as dissolve and burn), set `data-animate` on any element, e.g. `data-animate="fly-in from=left; pulse trigger=after"`, or spread `animate({ effect: 'fly-in', from: 'left' })`. Each `click` animation is one `→`, played after any `<Steps>` on the page. Read `references/animations.md` for the effect list, options and ordering rules.
 
 ## Page transitions
 

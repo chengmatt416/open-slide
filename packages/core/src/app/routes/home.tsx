@@ -8,8 +8,11 @@ import {
   MoreHorizontal,
   Palette,
   Pencil,
+  Plus,
   Search,
+  Share2,
   Trash2,
+  Upload,
   X,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -32,12 +35,16 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { format, useLocale } from '@/lib/use-locale';
 import { cn, pad2 } from '@/lib/utils';
+import { ComposeDialog } from '../components/compose/compose-dialog';
+import { ImportZipDialog } from '../components/import-zip-dialog';
+import { ShareSlideDialog } from '../components/share-slide-dialog';
 import { FolderIconChip, SLIDE_DND_MIME, SystemViewIcon } from '../components/sidebar/folder-item';
 import { ALL_SLIDES_ID, DRAFT_ID } from '../components/sidebar/sidebar';
 import { SlideCanvas } from '../components/slide-canvas';
+import { SafePage } from '../components/slide-error';
 import { SlidePageProvider } from '../lib/page-context';
 import type { Folder, SlideModule } from '../lib/sdk';
-import { loadSlide, slideCreatedAt, slideIds } from '../lib/slides';
+import { loadSlide } from '../lib/slides';
 import type { HomeOutletContext } from './home-shell';
 
 type SortKey = 'created-desc' | 'created-asc' | 'title-asc' | 'title-desc';
@@ -73,25 +80,36 @@ export function Home() {
   const {
     manifest,
     loading,
+    userSlideIds,
     draftSlides,
     slidesByFolder,
     selectedId,
     selectFolder,
     reportTitle,
     titleMap,
+    createdAtMap,
+    slidesVersion,
     assign,
     renameSlide,
     duplicateSlide,
     deleteSlide,
+    createSlide,
+    refreshSlides,
   } = useOutletContext<HomeOutletContext>();
   const t = useLocale();
+
+  const [createOpen, setCreateOpen] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
+  const [droppedZip, setDroppedZip] = useState<File | null>(null);
+  const [zipDragOver, setZipDragOver] = useState(false);
+  const dragDepthRef = useRef(0);
 
   const isAll = selectedId === ALL_SLIDES_ID;
   const isDraft = selectedId === DRAFT_ID;
   const selectedFolder =
     isAll || isDraft ? null : (manifest.folders.find((f) => f.id === selectedId) ?? null);
   const visibleSlides = isAll
-    ? slideIds
+    ? userSlideIds
     : isDraft
       ? draftSlides
       : (slidesByFolder[selectedId] ?? []);
@@ -121,17 +139,64 @@ export function Home() {
         list.sort((a, b) => TITLE_COLLATOR.compare(titleOf(b), titleOf(a)));
         break;
       case 'created-asc':
-        list.sort((a, b) => (slideCreatedAt[a] ?? 0) - (slideCreatedAt[b] ?? 0));
+        list.sort((a, b) => (createdAtMap[a] ?? 0) - (createdAtMap[b] ?? 0));
         break;
       default:
-        list.sort((a, b) => (slideCreatedAt[b] ?? 0) - (slideCreatedAt[a] ?? 0));
+        list.sort((a, b) => (createdAtMap[b] ?? 0) - (createdAtMap[a] ?? 0));
     }
     return list;
-  }, [filteredSlides, sortKey, titleMap]);
+  }, [filteredSlides, sortKey, titleMap, createdAtMap]);
   const isSearching = trimmedQuery.length > 0;
 
+  const isExternalFileDrag = (dt: DataTransfer | null): boolean => {
+    if (!dt) return false;
+    const types = Array.from(dt.types);
+    return types.includes('Files') && !types.includes(SLIDE_DND_MIME);
+  };
+
   return (
-    <>
+    /* biome-ignore lint/a11y/noStaticElementInteractions: container accepts external file drag-and-drop */
+    <div
+      className="relative"
+      onDragEnter={(e) => {
+        if (!isExternalFileDrag(e.dataTransfer)) return;
+        e.preventDefault();
+        dragDepthRef.current++;
+        setZipDragOver(true);
+      }}
+      onDragOver={(e) => {
+        if (!isExternalFileDrag(e.dataTransfer)) return;
+        e.preventDefault();
+      }}
+      onDragLeave={(e) => {
+        if (!isExternalFileDrag(e.dataTransfer)) return;
+        dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
+        if (dragDepthRef.current === 0) setZipDragOver(false);
+      }}
+      onDrop={(e) => {
+        if (!isExternalFileDrag(e.dataTransfer)) return;
+        e.preventDefault();
+        dragDepthRef.current = 0;
+        setZipDragOver(false);
+        const file = Array.from(e.dataTransfer.files).find((f) =>
+          /\.(zip|pptx|pdf)$/i.test(f.name),
+        );
+        if (file) {
+          setDroppedZip(file);
+          setImportOpen(true);
+        }
+      }}
+    >
+      {zipDragOver && (
+        <div className="pointer-events-none fixed inset-0 z-50 grid place-items-center bg-background/80 backdrop-blur-[2px]">
+          <div className="flex flex-col items-center gap-2 rounded-[10px] border border-dashed border-foreground/50 bg-card px-8 py-6 text-center shadow-overlay">
+            <Upload className="size-5 text-foreground" aria-hidden />
+            <p className="font-heading text-[14px] font-semibold text-foreground">
+              {t.importZip.dropOverlay}
+            </p>
+          </div>
+        </div>
+      )}
       <header className="mb-6 md:mb-8">
         <div className="flex flex-wrap items-center gap-2.5">
           {selectedFolder ? (
@@ -161,7 +226,7 @@ export function Home() {
               >
                 <SystemViewIcon kind="all" className="text-muted-foreground" />
                 <span className="flex-1 truncate">{t.home.slides}</span>
-                <span className="folio">{pad2(slideIds.length)}</span>
+                <span className="folio">{pad2(userSlideIds.length)}</span>
               </DropdownMenuItem>
               <DropdownMenuItem
                 onClick={() => selectFolder(DRAFT_ID)}
@@ -190,7 +255,27 @@ export function Home() {
               {isSearching && <span className="opacity-40">/{pad2(visibleSlides.length)}</span>}
             </span>
           )}
-          <div className="ml-auto flex w-full items-center gap-2 md:w-auto">
+          <div className="ml-auto flex w-full flex-wrap items-center gap-2 md:w-auto md:flex-nowrap">
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => {
+                setDroppedZip(null);
+                setImportOpen(true);
+              }}
+              className="h-8 gap-1.5 px-3 text-[12.5px] font-medium"
+            >
+              <Upload className="size-3.5" />
+              <span>{t.importZip.buttonLabel}</span>
+            </Button>
+            <Button
+              size="sm"
+              onClick={() => setCreateOpen(true)}
+              className="hidden h-8 gap-1.5 px-3 text-[12.5px] font-medium md:inline-flex"
+            >
+              <Plus className="size-3.5" />
+              <span>New Presentation</span>
+            </Button>
             <SortControl value={sortKey} onChange={setSortKey} />
             <SearchInput value={query} onChange={setQuery} />
           </div>
@@ -200,11 +285,19 @@ export function Home() {
       {loading ? (
         <HomeLoading />
       ) : visibleSlides.length === 0 ? (
-        <EmptyState isDraft={isAll || isDraft} folderName={selectedFolder?.name} />
+        <EmptyState
+          isDraft={isAll || isDraft}
+          folderName={selectedFolder?.name}
+          onCreateNew={() => setCreateOpen(true)}
+          onImportZip={() => {
+            setDroppedZip(null);
+            setImportOpen(true);
+          }}
+        />
       ) : filteredSlides.length === 0 ? (
         <NoResultsState query={query} onClear={() => setQuery('')} />
       ) : (
-        <ul className="grid grid-cols-[repeat(auto-fill,minmax(240px,1fr))] gap-x-6 gap-y-9 md:grid-cols-[repeat(auto-fill,minmax(300px,1fr))]">
+        <ul className="grid grid-cols-2 gap-x-3 gap-y-6 sm:grid-cols-[repeat(auto-fill,minmax(240px,1fr))] sm:gap-x-6 sm:gap-y-9 md:grid-cols-[repeat(auto-fill,minmax(300px,1fr))]">
           {sortedSlides.map((id, i) => (
             <li
               key={id}
@@ -213,6 +306,7 @@ export function Home() {
             >
               <SlideCard
                 id={id}
+                reloadKey={slidesVersion}
                 folders={manifest.folders}
                 currentFolderId={manifest.assignments[id] ?? null}
                 onRename={(name) => renameSlide(id, name)}
@@ -238,14 +332,35 @@ export function Home() {
           ))}
         </ul>
       )}
-    </>
+
+      <button
+        type="button"
+        onClick={() => setCreateOpen(true)}
+        aria-label={t.mobile.newPresentation}
+        className="fixed right-5 z-30 flex size-14 items-center justify-center rounded-full bg-foreground text-background shadow-floating transition-[scale,opacity] duration-100 active:scale-95 active:opacity-90 md:hidden"
+        style={{ bottom: 'calc(20px + env(safe-area-inset-bottom))' }}
+      >
+        <Plus className="size-6" strokeWidth={2.25} />
+      </button>
+      <ComposeDialog open={createOpen} onOpenChange={setCreateOpen} onCreateSlide={createSlide} />
+      <ImportZipDialog
+        open={importOpen}
+        onOpenChange={(next) => {
+          setImportOpen(next);
+          if (!next) setDroppedZip(null);
+        }}
+        existingSlideIds={userSlideIds}
+        initialFile={droppedZip}
+        onImported={refreshSlides}
+      />
+    </div>
   );
 }
 
 function SearchInput({ value, onChange }: { value: string; onChange: (value: string) => void }) {
   const t = useLocale();
   return (
-    <div className="relative w-full md:w-[240px]">
+    <div className="relative order-first w-full md:order-none md:w-[240px]">
       <Search
         className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
         aria-hidden
@@ -255,7 +370,7 @@ function SearchInput({ value, onChange }: { value: string; onChange: (value: str
         value={value}
         onChange={(e) => onChange(e.target.value)}
         placeholder={t.home.searchPlaceholder}
-        className="h-8 w-full rounded-[6px] border border-border bg-background pl-8 pr-7 text-[12.5px] outline-none placeholder:text-muted-foreground/70 focus-visible:border-foreground/40 focus-visible:ring-2 focus-visible:ring-ring/30"
+        className="h-10 w-full rounded-[8px] border border-border bg-background pl-8 pr-7 text-[16px] outline-none md:h-8 md:rounded-[6px] md:text-[12.5px] placeholder:text-muted-foreground/70 focus-visible:border-foreground/40 focus-visible:ring-2 focus-visible:ring-ring/30"
       />
       {value && (
         <button
@@ -358,7 +473,17 @@ function NoResultsState({ query, onClear }: { query: string; onClear: () => void
   );
 }
 
-function EmptyState({ isDraft, folderName }: { isDraft: boolean; folderName?: string }) {
+function EmptyState({
+  isDraft,
+  folderName,
+  onCreateNew,
+  onImportZip,
+}: {
+  isDraft: boolean;
+  folderName?: string;
+  onCreateNew?: () => void;
+  onImportZip?: () => void;
+}) {
   const t = useLocale();
   const folderEmptyTitle = t.home.folderEmptyTitle.replace(
     '{name}',
@@ -380,6 +505,22 @@ function EmptyState({ isDraft, folderName }: { isDraft: boolean; folderName?: st
               </code>
               {t.home.createSlideHintSuffix}
             </p>
+            {(onCreateNew || onImportZip) && (
+              <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+                {onImportZip && (
+                  <Button variant="outline" size="sm" onClick={onImportZip} className="gap-1.5">
+                    <Upload className="size-3.5" />
+                    <span>{t.importZip.buttonLabel}</span>
+                  </Button>
+                )}
+                {onCreateNew && (
+                  <Button size="sm" onClick={onCreateNew} className="gap-1.5">
+                    <Plus className="size-3.5" />
+                    <span>New Presentation</span>
+                  </Button>
+                )}
+              </div>
+            )}
           </>
         ) : (
           <>
@@ -389,6 +530,22 @@ function EmptyState({ isDraft, folderName }: { isDraft: boolean; folderName?: st
             <p className="mt-1.5 text-[13px] leading-relaxed text-muted-foreground">
               {t.home.folderEmptyHint}
             </p>
+            {(onCreateNew || onImportZip) && (
+              <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+                {onImportZip && (
+                  <Button variant="outline" size="sm" onClick={onImportZip} className="gap-1.5">
+                    <Upload className="size-3.5" />
+                    <span>{t.importZip.buttonLabel}</span>
+                  </Button>
+                )}
+                {onCreateNew && (
+                  <Button size="sm" onClick={onCreateNew} className="gap-1.5">
+                    <Plus className="size-3.5" />
+                    <span>New Presentation</span>
+                  </Button>
+                )}
+              </div>
+            )}
           </>
         )}
       </div>
@@ -439,10 +596,11 @@ function createDragChip(title: string): HTMLElement | null {
   return chip;
 }
 
-type DialogKind = null | 'rename' | 'move' | 'delete';
+type DialogKind = null | 'rename' | 'move' | 'delete' | 'share';
 
 function SlideCard({
   id,
+  reloadKey = 0,
   folders,
   currentFolderId,
   onRename,
@@ -452,6 +610,7 @@ function SlideCard({
   onTitleResolved,
 }: {
   id: string;
+  reloadKey?: number;
   folders: Folder[];
   currentFolderId: string | null;
   onRename: (name: string) => Promise<void> | void;
@@ -465,6 +624,7 @@ function SlideCard({
   const [dialog, setDialog] = useState<DialogKind>(null);
   const tCard = useLocale();
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: reloadKey forces re-fetching updated slide content after ZIP re-import
   useEffect(() => {
     let cancelled = false;
     loadSlide(id)
@@ -475,7 +635,7 @@ function SlideCard({
     return () => {
       cancelled = true;
     };
-  }, [id]);
+  }, [id, reloadKey]);
 
   const FirstPage = slide?.default[0];
   const displayTitle = slide?.meta?.title ?? id;
@@ -512,7 +672,7 @@ function SlideCard({
               <div className="h-full w-full">
                 <SlideCanvas flat freezeMotion design={slide?.design}>
                   <SlidePageProvider index={0} total={slide?.default.length ?? 1}>
-                    <FirstPage />
+                    <SafePage page={FirstPage} />
                   </SlidePageProvider>
                 </SlideCanvas>
               </div>
@@ -532,7 +692,7 @@ function SlideCard({
           {slide?.meta?.theme && (
             <Link
               to={`/themes/${encodeURIComponent(slide.meta.theme)}`}
-              className="inline-flex shrink-0 items-center gap-1 text-[11px] text-muted-foreground hover:text-foreground"
+              className="hidden shrink-0 items-center gap-1 text-[11px] text-muted-foreground hover:text-foreground sm:inline-flex"
             >
               <Palette className="size-3" aria-hidden />
               <span className="max-w-[120px] truncate">{slide.meta.theme}</span>
@@ -540,43 +700,52 @@ function SlideCard({
           )}
         </div>
 
-        {import.meta.env.DEV && (
-          <div className="absolute right-2 top-2 z-20">
-            <DropdownMenu>
-              <DropdownMenuTrigger
-                render={
-                  <button
-                    type="button"
-                    onClick={(e) => e.stopPropagation()}
-                    className="flex size-7 items-center justify-center rounded-[5px] bg-card/90 text-foreground shadow-edge ring-1 ring-border opacity-0 outline-none backdrop-blur hover:bg-card group-hover:opacity-100 focus-visible:opacity-100 focus-visible:ring-ring/40 aria-expanded:opacity-100 motion-safe:transition-opacity motion-safe:duration-150"
-                    aria-label={tCard.home.slideActions}
-                  >
-                    <MoreHorizontal className="size-3.5" />
-                  </button>
-                }
-              />
-              <DropdownMenuContent align="end" className="min-w-[160px]">
-                <DropdownMenuItem onClick={() => setDialog('rename')}>
-                  <Pencil />
-                  {tCard.common.rename}
-                </DropdownMenuItem>
-                <DropdownMenuItem onClick={() => onDuplicate()}>
-                  <Copy />
-                  {tCard.home.duplicate}
-                </DropdownMenuItem>
-                <DropdownMenuItem onClick={() => setDialog('move')}>
-                  <FolderInput />
-                  {tCard.home.moveToFolder}
-                </DropdownMenuItem>
-                <DropdownMenuItem variant="destructive" onClick={() => setDialog('delete')}>
-                  <Trash2 />
-                  {tCard.common.delete}
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
-          </div>
-        )}
+        <div className="absolute right-2 top-2 z-20">
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              render={
+                <button
+                  type="button"
+                  onClick={(e) => e.stopPropagation()}
+                  className="flex size-7 items-center justify-center rounded-[5px] bg-material text-foreground shadow-edge ring-1 ring-border opacity-0 outline-none backdrop-blur-xl pointer-coarse:size-8 pointer-coarse:opacity-100 backdrop-saturate-150 hover:bg-card group-hover:opacity-100 focus-visible:opacity-100 focus-visible:ring-ring/40 aria-expanded:opacity-100 motion-safe:transition-opacity motion-safe:duration-150"
+                  aria-label={tCard.home.slideActions}
+                >
+                  <MoreHorizontal className="size-3.5" />
+                </button>
+              }
+            />
+            <DropdownMenuContent align="end" className="min-w-[160px]">
+              <DropdownMenuItem onClick={() => setDialog('share')}>
+                <Share2 />
+                {tCard.share.buttonLabel}
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={() => setDialog('rename')}>
+                <Pencil />
+                {tCard.common.rename}
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={() => onDuplicate()}>
+                <Copy />
+                {tCard.home.duplicate}
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={() => setDialog('move')}>
+                <FolderInput />
+                {tCard.home.moveToFolder}
+              </DropdownMenuItem>
+              <DropdownMenuItem variant="destructive" onClick={() => setDialog('delete')}>
+                <Trash2 />
+                {tCard.common.delete}
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
       </div>
+
+      <ShareSlideDialog
+        open={dialog === 'share'}
+        onOpenChange={(v) => setDialog(v ? 'share' : null)}
+        slideId={id}
+        slideTitle={displayTitle}
+      />
 
       <RenameDialog
         open={dialog === 'rename'}

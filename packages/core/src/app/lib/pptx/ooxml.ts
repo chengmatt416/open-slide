@@ -1,4 +1,5 @@
 import { strToU8 } from 'fflate';
+import { type AnimationTarget, timingXml } from './animation';
 import { type Radii, type Rgba, toHex } from './css';
 import type {
   Bullet,
@@ -18,6 +19,7 @@ import type {
   SlideScene,
   TextNode,
 } from './scene';
+import { transitionXml } from './transition';
 import { degrees, percent, px, pxToHundredthsPt, SLIDE_EMU_H, SLIDE_EMU_W } from './units';
 
 const XML_DECL = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n';
@@ -103,8 +105,15 @@ export function imageFileName(image: SceneImage): string {
   return `image${image.id}.${image.format}`;
 }
 
+type RelEntry = {
+  id: string;
+  type: string;
+  target: string;
+  targetMode?: 'External';
+};
+
 class SlideRels {
-  readonly entries: { id: string; type: string; target: string }[] = [
+  readonly entries: RelEntry[] = [
     { id: 'rId1', type: `${OD_REL}/slideLayout`, target: '../slideLayouts/slideLayout1.xml' },
   ];
   private readonly byTarget = new Map<string, string>();
@@ -115,6 +124,21 @@ class SlideRels {
     const id = `rId${this.entries.length + 1}`;
     this.entries.push({ id, type: `${OD_REL}/image`, target: `../media/${target}` });
     this.byTarget.set(target, id);
+    return id;
+  }
+
+  hyperlink(url: string): string {
+    const key = `hyperlink:${url}`;
+    const existing = this.byTarget.get(key);
+    if (existing) return existing;
+    const id = `rId${this.entries.length + 1}`;
+    this.entries.push({
+      id,
+      type: `${OD_REL}/hyperlink`,
+      target: url,
+      targetMode: 'External',
+    });
+    this.byTarget.set(key, id);
     return id;
   }
 
@@ -246,7 +270,10 @@ function notesSlideRelsXml(idx: number): string {
 function slideRelsXml(rels: SlideRels, notesIdx: number | null): string {
   if (notesIdx !== null) rels.notes(notesIdx);
   const body = rels.entries
-    .map((r) => `<Relationship Id="${r.id}" Type="${r.type}" Target="${r.target}"/>`)
+    .map((r) => {
+      const mode = r.targetMode ? ` TargetMode="${r.targetMode}"` : '';
+      return `<Relationship Id="${r.id}" Type="${r.type}" Target="${escapeXml(r.target)}"${mode}/>`;
+    })
     .join('');
   return `${XML_DECL}<Relationships xmlns="${REL_NS}">${body}</Relationships>`;
 }
@@ -260,8 +287,59 @@ export function slideXml(
   const bg = slide.background
     ? `<p:bg><p:bgPr>${fillXml(slide.background, ctx)}<a:effectLst/></p:bgPr></p:bg>`
     : '';
-  const shapes = slide.nodes.map((node) => nodeXml(node, ctx)).join('');
-  return `${XML_DECL}<p:sld xmlns:a="${NS_A}" xmlns:r="${OD_REL}" xmlns:p="${NS_P}"><p:cSld>${bg}<p:spTree>${EMPTY_GROUP}${shapes}</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>`;
+  const { shapes, targets } = shapeTreeXml(slide, ctx);
+  const timing = slide.animation ? timingXml(slide.animation, targets) : '';
+  const transition = transitionXml(slide.transition);
+  return `${XML_DECL}<p:sld xmlns:a="${NS_A}" xmlns:r="${OD_REL}" xmlns:p="${NS_P}"><p:cSld>${bg}<p:spTree>${EMPTY_GROUP}${shapes}</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr>${transition}${timing}</p:sld>`;
+}
+
+// An animated element drawn as several nodes becomes one group, so it animates
+// as one object; the group sits where its first node was.
+function shapeTreeXml(
+  slide: SlideScene,
+  ctx: EmitContext,
+): { shapes: string; targets: (AnimationTarget | null)[] } {
+  const animation = slide.animation;
+  const owner = new Map<number, number>();
+  animation?.targets.forEach((nodes, t) => {
+    for (const n of nodes) owner.set(n, t);
+  });
+  const targets: (AnimationTarget | null)[] = animation ? animation.targets.map(() => null) : [];
+  const written = new Set<number>();
+  let shapes = '';
+  slide.nodes.forEach((node, i) => {
+    const t = owner.get(i);
+    if (t === undefined || !animation) {
+      shapes += nodeXml(node, ctx);
+      return;
+    }
+    if (written.has(t)) return;
+    written.add(t);
+    const members = animation.targets[t].map((n) => slide.nodes[n]);
+    if (members.length === 1) {
+      const id = ctx.nextId;
+      const xml = nodeXml(node, ctx);
+      shapes += xml;
+      if (xml) targets[t] = { id, sp: node.kind !== 'picture' };
+      return;
+    }
+    const id = ctx.nextId++;
+    const inner = members.map((member) => nodeXml(member, ctx)).join('');
+    if (!inner) return;
+    shapes += groupXml(id, members, inner);
+    targets[t] = { id, sp: false };
+  });
+  return { shapes, targets };
+}
+
+function groupXml(id: number, members: SceneNode[], inner: string): string {
+  const x = Math.min(...members.map((m) => m.box.x));
+  const y = Math.min(...members.map((m) => m.box.y));
+  const w = Math.max(...members.map((m) => m.box.x + m.box.w)) - x;
+  const h = Math.max(...members.map((m) => m.box.y + m.box.h)) - y;
+  const frame = `<a:off x="${px(x)}" y="${px(y)}"/><a:ext cx="${Math.max(0, px(w))}" cy="${Math.max(0, px(h))}"/>`;
+  const child = `<a:chOff x="${px(x)}" y="${px(y)}"/><a:chExt cx="${Math.max(0, px(w))}" cy="${Math.max(0, px(h))}"/>`;
+  return `<p:grpSp><p:nvGrpSpPr>${nvPr(id, members[0].name)}<p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr><a:xfrm>${frame}${child}</a:xfrm></p:grpSpPr>${inner}</p:grpSp>`;
 }
 
 type EmitContext = {
@@ -317,17 +395,17 @@ function cropXml(crop: PictureNode['crop']): string {
 
 function textXml(node: TextNode, ctx: EmitContext): string {
   const id = ctx.nextId++;
-  const paragraphs = node.paragraphs.map(paragraphXml).join('');
+  const paragraphs = node.paragraphs.map((p) => paragraphXml(p, ctx)).join('');
   return `<p:sp><p:nvSpPr>${nvPr(id, node.name)}<p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr><p:spPr>${xfrmXml(node)}<a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:noFill/></p:spPr><p:txBody><a:bodyPr wrap="none" lIns="0" tIns="0" rIns="0" bIns="0" rtlCol="0" anchor="t"><a:noAutofit/></a:bodyPr><a:lstStyle/>${paragraphs}</p:txBody></p:sp>`;
 }
 
-function paragraphXml(p: Paragraph): string {
+function paragraphXml(p: Paragraph, ctx: EmitContext): string {
   const marL = p.marginLeftPx > 0 ? ` marL="${px(p.marginLeftPx)}"` : '';
   const indent = p.indentPx !== 0 ? ` indent="${px(p.indentPx)}"` : '';
   const pPr = `<a:pPr${marL}${indent} algn="${p.align}"><a:lnSpc><a:spcPts val="${pxToHundredthsPt(p.lineSpacingPx)}"/></a:lnSpc><a:spcBef><a:spcPts val="0"/></a:spcBef><a:spcAft><a:spcPts val="0"/></a:spcAft>${bulletXml(p.bullet)}</a:pPr>`;
   const body = p.lines
     .map((line, i) => {
-      const runs = line.runs.map(runXml).join('');
+      const runs = line.runs.map((r) => runXml(r, ctx)).join('');
       const br =
         i < p.lines.length - 1 ? `<a:br><a:rPr lang="en-US" sz="${sz(line.sizePx)}"/></a:br>` : '';
       return runs + br;
@@ -350,8 +428,9 @@ function sz(sizePx: number): number {
   return Math.max(100, pxToHundredthsPt(sizePx));
 }
 
-function runXml(run: Run): string {
+function runXml(run: Run, ctx: EmitContext): string {
   const s = run.style;
+  const link = s.link ? `<a:hlinkClick r:id="${ctx.rels.hyperlink(s.link)}"/>` : '';
   const attrs = [
     'lang="en-US"',
     `sz="${sz(s.sizePx)}"`,
@@ -376,7 +455,7 @@ function runXml(run: Run): string {
     ? `<a:effectLst><a:outerShdw blurRad="${px(s.shadow.blur)}" dist="${px(s.shadow.dist)}" dir="${degrees(s.shadow.dirDeg)}" algn="ctr" rotWithShape="0">${colorXml(s.shadow.color)}</a:outerShdw></a:effectLst>`
     : '';
   const font = escapeXml(s.font);
-  return `<a:r><a:rPr ${attrs}>${outline}<a:solidFill>${colorXml(s.color)}</a:solidFill>${shadow}<a:latin typeface="${font}"/><a:ea typeface="${font}"/><a:cs typeface="${font}"/></a:rPr><a:t>${escapeXml(run.text)}</a:t></a:r>`;
+  return `<a:r><a:rPr ${attrs}>${outline}<a:solidFill>${colorXml(s.color)}</a:solidFill>${shadow}<a:latin typeface="${font}"/><a:ea typeface="${font}"/><a:cs typeface="${font}"/>${link}</a:rPr><a:t>${escapeXml(run.text)}</a:t></a:r>`;
 }
 
 function xfrmXml(node: { box: Rect; rotationDeg: number; flipV: boolean }): string {

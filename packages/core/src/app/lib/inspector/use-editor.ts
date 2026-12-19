@@ -1,4 +1,7 @@
 import { useCallback } from 'react';
+import { getAuthHeaders } from '@/components/auth/auth-context';
+import type { SlideDeck } from '../sdk';
+import { announceSlideEdited, publishSlideUpdate } from '../slide-update';
 
 export type EditOp =
   | { kind: 'set-style'; key: string; value: string | null; prevText?: string }
@@ -12,11 +15,34 @@ export type EditOp =
       prevText?: string;
     }
   | { kind: 'set-attr-asset'; attr: string; assetPath: string; previewUrl: string }
-  | { kind: 'replace-placeholder-with-image'; assetPath: string };
+  | { kind: 'replace-placeholder-with-image'; assetPath: string }
+  | { kind: 'set-animate'; value: string | null }
+  | { kind: 'remove-element' };
+
+export type StructureOp =
+  | { kind: 'duplicate-element'; style?: Record<string, string>; jsx?: string }
+  | { kind: 'insert-element'; jsx: string; assetPath?: string }
+  | { kind: 'copy-element' };
 
 export type Edit = { line: number; column: number; ops: EditOp[]; dependsOn?: number };
 
-export type EditResult = { ok: boolean; error?: string };
+// `page` addresses a page's root instead of a source location.
+export type StructureEdit =
+  | { line: number; column: number; ops: [StructureOp] }
+  | { page: number; ops: [Extract<StructureOp, { kind: 'insert-element' }>] };
+
+export type SourceLocation = { line: number; column: number };
+
+export type EditResult = { ok: boolean; error?: string; created?: SourceLocation; jsx?: string };
+
+export type BatchOptions = {
+  // Plans the edits and reports their results without writing the file.
+  dryRun?: boolean;
+  // Writes nothing unless every edit applies.
+  atomic?: boolean;
+};
+
+export type BatchResponse = { results: EditResult[]; undoToken?: string; aborted?: boolean };
 
 export class NoOpEditError extends Error {
   constructor() {
@@ -32,13 +58,19 @@ export function useEditor(slideId: string) {
     async (line: number, column: number, ops: EditOp[]) => {
       const res = await fetch('/__edit', {
         method: 'POST',
-        headers: { 'content-type': 'application/json' },
+        headers: getAuthHeaders({ 'content-type': 'application/json' }),
         body: JSON.stringify({ slideId, line, column, ops }),
       });
-      const body = (await res.json().catch(() => ({}))) as { error?: string; changed?: boolean };
+      const body = (await res.json().catch(() => ({}))) as {
+        error?: string;
+        changed?: boolean;
+        slide?: SlideDeck;
+      };
       if (!res.ok) {
         throw new Error(body.error ?? `POST /__edit → ${res.status}`);
       }
+      publishSlideUpdate(body);
+      announceSlideEdited(slideId);
       if (body.changed === false) {
         throw new NoOpEditError();
       }
@@ -49,25 +81,50 @@ export function useEditor(slideId: string) {
   // Batch many element edits into one file write and one HMR tick.
   // Returns one result per input edit so callers can keep failed
   // edits buffered while clearing the ones that landed.
-  const applyEdits = useCallback(
-    async (edits: Edit[]): Promise<EditResult[]> => {
-      if (edits.length === 0) return [];
+  const applyBatch = useCallback(
+    async (edits: Array<Edit | StructureEdit>, options?: BatchOptions): Promise<BatchResponse> => {
+      if (edits.length === 0) return { results: [] };
       const res = await fetch('/__edit/batch', {
         method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ slideId, edits }),
+        headers: getAuthHeaders({ 'content-type': 'application/json' }),
+        body: JSON.stringify({ slideId, edits, ...options }),
       });
-      const body = (await res.json().catch(() => ({}))) as {
+      const body = (await res.json().catch(() => ({}))) as Partial<BatchResponse> & {
+        slide?: SlideDeck;
         error?: string;
-        results?: EditResult[];
       };
       if (!res.ok) {
         throw new Error(body.error ?? `POST /__edit/batch → ${res.status}`);
       }
-      return body.results ?? [];
+      publishSlideUpdate(body);
+      if (!options?.dryRun) announceSlideEdited(slideId);
+      return { results: body.results ?? [], undoToken: body.undoToken, aborted: body.aborted };
     },
     [slideId],
   );
 
-  return { applyEdit, applyEdits };
+  const applyEdits = useCallback(
+    async (edits: Edit[]): Promise<EditResult[]> => (await applyBatch(edits)).results,
+    [applyBatch],
+  );
+
+  const restoreStructure = useCallback(
+    async (token: string, direction: 'undo' | 'redo') => {
+      const res = await fetch('/__edit/restore', {
+        method: 'POST',
+        headers: getAuthHeaders({ 'content-type': 'application/json' }),
+        body: JSON.stringify({ slideId, token, direction }),
+      });
+      if (res.ok) {
+        publishSlideUpdate(await res.json());
+        announceSlideEdited(slideId);
+        return;
+      }
+      const body = (await res.json().catch(() => ({}))) as { error?: string };
+      throw new Error(body.error ?? `POST /__edit/restore → ${res.status}`);
+    },
+    [slideId],
+  );
+
+  return { applyEdit, applyEdits, applyBatch, restoreStructure };
 }

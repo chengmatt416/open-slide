@@ -1,33 +1,66 @@
 import buildManifest from 'virtual:open-slide/folders';
 import { useCallback, useEffect, useState } from 'react';
+import { getAuthHeaders } from '@/components/auth/auth-context';
+import type { CreateDeckParams } from './compose/client';
 import type { Folder, FolderIcon, FoldersManifest } from './sdk';
 
 const EMPTY: FoldersManifest = { folders: [], assignments: {} };
 
+export interface UserSlideItem {
+  id: string;
+  title: string;
+  theme?: string;
+  pageCount: number;
+  ownerEmail?: string;
+  createdAt: string;
+}
+
 async function getManifest(): Promise<FoldersManifest> {
-  // In dev the manifest is mutable: read live from the plugin endpoint so
-  // edits made in the sidebar reflect immediately. In a static build there
-  // is no server, so fall back to the bundled snapshot from the virtual
-  // module (populated at build time from slides/.folders.json).
-  if (import.meta.env.DEV) {
-    const res = await fetch('/__folders');
-    if (!res.ok) throw new Error(`GET /__folders ${res.status}`);
-    const raw = (await res.json()) as Partial<FoldersManifest>;
-    return {
-      folders: raw.folders ?? [],
-      assignments: raw.assignments ?? {},
-    };
-  }
+  try {
+    const res = await fetch('/__folders', {
+      headers: getAuthHeaders(),
+      credentials: 'include',
+      cache: 'no-store',
+    });
+    const ct = res.headers.get('content-type') || '';
+    if (res.ok && ct.includes('application/json')) {
+      const raw = (await res.json()) as Partial<FoldersManifest>;
+      return {
+        folders: raw.folders ?? [],
+        assignments: raw.assignments ?? {},
+      };
+    }
+  } catch {}
   return {
     folders: buildManifest.folders ?? [],
     assignments: buildManifest.assignments ?? {},
   };
 }
 
+async function getUserSlides(): Promise<UserSlideItem[] | null> {
+  try {
+    const res = await fetch('/api/slides', {
+      headers: getAuthHeaders(),
+      credentials: 'include',
+      cache: 'no-store',
+    });
+    const ct = res.headers.get('content-type') || '';
+    if (res.ok && ct.includes('application/json')) {
+      return (await res.json()) as UserSlideItem[];
+    }
+  } catch {}
+  return null;
+}
+
 async function send(method: string, path: string, body?: unknown): Promise<Response> {
-  const init: RequestInit = { method };
+  const init: RequestInit = {
+    method,
+    headers: getAuthHeaders(
+      body !== undefined ? { 'content-type': 'application/json' } : undefined,
+    ),
+    credentials: 'include',
+  };
   if (body !== undefined) {
-    init.headers = { 'content-type': 'application/json' };
     init.body = JSON.stringify(body);
   }
   const res = await fetch(path, init);
@@ -65,6 +98,15 @@ function asFolder(value: unknown): Folder {
 
 async function patchSlideName(slideId: string, name: string): Promise<void> {
   await request('PATCH', `/__slides/${slideId}`, { name });
+}
+
+async function createSlideReq(params: CreateDeckParams): Promise<string> {
+  const body = await requestJson<{ ok: boolean; slideId: string }>(
+    'POST',
+    '/api/slides/create',
+    params,
+  );
+  return body.slideId;
 }
 
 async function duplicateSlideReq(slideId: string, newId?: string): Promise<string> {
@@ -106,6 +148,7 @@ async function putReorder(ids: string[]): Promise<void> {
 
 export type UseFoldersResult = {
   manifest: FoldersManifest;
+  userSlides: UserSlideItem[] | null;
   loading: boolean;
   create: (name: string, icon: FolderIcon) => Promise<Folder>;
   update: (id: string, patch: { name?: string; icon?: FolderIcon }) => Promise<void>;
@@ -115,23 +158,28 @@ export type UseFoldersResult = {
   renameSlide: (slideId: string, name: string) => Promise<void>;
   duplicateSlide: (slideId: string, newId?: string) => Promise<string>;
   deleteSlide: (slideId: string) => Promise<void>;
+  createSlide: (params: CreateDeckParams) => Promise<string>;
+  refresh: () => Promise<void>;
 };
 
 export function useFolders(): UseFoldersResult {
   const [manifest, setManifest] = useState<FoldersManifest>(EMPTY);
+  const [userSlides, setUserSlides] = useState<UserSlideItem[] | null>(null);
   const [loading, setLoading] = useState(true);
 
   const refresh = useCallback(async () => {
-    const m = await getManifest();
+    const [m, s] = await Promise.all([getManifest(), getUserSlides()]);
     setManifest(m);
+    if (s !== null) setUserSlides(s);
   }, []);
 
   useEffect(() => {
     let cancelled = false;
-    getManifest()
-      .then((m) => {
+    Promise.all([getManifest(), getUserSlides()])
+      .then(([m, s]) => {
         if (!cancelled) {
           setManifest(m);
+          if (s !== null) setUserSlides(s);
           setLoading(false);
         }
       })
@@ -229,8 +277,18 @@ export function useFolders(): UseFoldersResult {
     [refresh],
   );
 
+  const createSlide = useCallback(
+    async (params: { title: string; id?: string; template?: string; theme?: string }) => {
+      const newSlideId = await createSlideReq(params);
+      await refresh();
+      return newSlideId;
+    },
+    [refresh],
+  );
+
   return {
     manifest,
+    userSlides,
     loading,
     create,
     update,
@@ -240,5 +298,7 @@ export function useFolders(): UseFoldersResult {
     renameSlide,
     duplicateSlide,
     deleteSlide,
+    createSlide,
+    refresh,
   };
 }

@@ -69,6 +69,18 @@ export function walkAll(ast: unknown, visit: Visitor): void {
 }
 
 /** Parse with error recovery; recoverable syntax errors are kept in `errors`. */
+export function syntaxErrorOf(file: string, source: string): string | null {
+  try {
+    babelParse(source, {
+      sourceType: 'module',
+      plugins: file.endsWith('.ts') ? ['typescript'] : ['typescript', 'jsx'],
+    });
+    return null;
+  } catch (err) {
+    return (err as Error).message;
+  }
+}
+
 export function tryParse(source: string): File | null {
   try {
     return babelParse(source, {

@@ -1,6 +1,8 @@
 import { type CSSProperties, type HTMLAttributes, useRef, useState } from 'react';
 import { toast } from 'sonner';
+import { getAuthHeaders } from '@/components/auth/auth-context';
 import { uploadWithAutoRename } from '@/lib/assets';
+import { publishSlideUpdate } from '@/lib/slide-update';
 import { useLocale } from '@/lib/use-locale';
 import { dragHasFiles } from '../lib/dom';
 
@@ -26,46 +28,44 @@ export function ImagePlaceholder({
   const dragDepth = useRef(0);
   const t = useLocale();
 
-  const dndProps = import.meta.env.DEV
-    ? {
-        onDragEnter: (e: React.DragEvent<HTMLDivElement>) => {
-          if (uploading || !dragHasFiles(e)) return;
-          e.preventDefault();
-          dragDepth.current += 1;
-          setDragActive(true);
-        },
-        onDragOver: (e: React.DragEvent<HTMLDivElement>) => {
-          if (uploading || !dragHasFiles(e)) return;
-          e.preventDefault();
-          e.dataTransfer.dropEffect = 'copy';
-        },
-        onDragLeave: () => {
-          dragDepth.current = Math.max(0, dragDepth.current - 1);
-          if (dragDepth.current === 0) setDragActive(false);
-        },
-        onDrop: (e: React.DragEvent<HTMLDivElement>) => {
-          if (uploading || !dragHasFiles(e)) return;
-          e.preventDefault();
-          dragDepth.current = 0;
-          setDragActive(false);
-          const file = pickImageFile(e.dataTransfer.files);
-          if (!file) return;
-          const root = e.currentTarget;
-          const slideId = root.closest<HTMLElement>('[data-slide-id]')?.dataset.slideId;
-          const loc = root.dataset.slideLoc;
-          if (!slideId || !loc) return;
-          const idx = loc.indexOf(':');
-          if (idx <= 0) return;
-          const line = Number(loc.slice(0, idx));
-          const column = Number(loc.slice(idx + 1));
-          if (!Number.isFinite(line) || !Number.isFinite(column)) return;
-          setUploading(true);
-          handleDrop(slideId, file, line, column)
-            .catch(() => toast.error(t.imagePlaceholder.uploadFailed))
-            .finally(() => setUploading(false));
-        },
-      }
-    : null;
+  const dndProps = {
+    onDragEnter: (e: React.DragEvent<HTMLDivElement>) => {
+      if (uploading || !dragHasFiles(e)) return;
+      e.preventDefault();
+      dragDepth.current += 1;
+      setDragActive(true);
+    },
+    onDragOver: (e: React.DragEvent<HTMLDivElement>) => {
+      if (uploading || !dragHasFiles(e)) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'copy';
+    },
+    onDragLeave: () => {
+      dragDepth.current = Math.max(0, dragDepth.current - 1);
+      if (dragDepth.current === 0) setDragActive(false);
+    },
+    onDrop: (e: React.DragEvent<HTMLDivElement>) => {
+      if (uploading || !dragHasFiles(e)) return;
+      e.preventDefault();
+      dragDepth.current = 0;
+      setDragActive(false);
+      const file = pickImageFile(e.dataTransfer.files);
+      if (!file) return;
+      const root = e.currentTarget;
+      const slideId = root.closest<HTMLElement>('[data-slide-id]')?.dataset.slideId;
+      const loc = root.dataset.slideLoc;
+      if (!slideId || !loc) return;
+      const idx = loc.indexOf(':');
+      if (idx <= 0) return;
+      const line = Number(loc.slice(0, idx));
+      const column = Number(loc.slice(idx + 1));
+      if (!Number.isFinite(line) || !Number.isFinite(column)) return;
+      setUploading(true);
+      handleDrop(slideId, file, line, column)
+        .catch(() => toast.error(t.imagePlaceholder.uploadFailed))
+        .finally(() => setUploading(false));
+    },
+  };
 
   return (
     <div
@@ -144,7 +144,7 @@ export function ImagePlaceholder({
           </span>
         )}
       </div>
-      {import.meta.env.DEV && (dragActive || uploading) && (
+      {(dragActive || uploading) && (
         <DropOverlay
           label={uploading ? t.imagePlaceholder.uploading : t.imagePlaceholder.dropOverlay}
         />
@@ -200,7 +200,7 @@ async function handleDrop(slideId: string, file: File, line: number, column: num
   if (!ok || !entry) throw new Error('upload failed');
   const res = await fetch('/__edit', {
     method: 'POST',
-    headers: { 'content-type': 'application/json' },
+    headers: getAuthHeaders({ 'content-type': 'application/json' }),
     body: JSON.stringify({
       slideId,
       line,
@@ -209,6 +209,7 @@ async function handleDrop(slideId: string, file: File, line: number, column: num
     }),
   });
   if (!res.ok) throw new Error(`edit failed (${res.status})`);
+  publishSlideUpdate(await res.json());
 }
 
 function PlaceholderIcon() {

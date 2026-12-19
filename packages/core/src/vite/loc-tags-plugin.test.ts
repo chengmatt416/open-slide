@@ -14,7 +14,12 @@ function transformWithLocTags(id: string) {
     const plugin = locTagsPlugin({ userCwd: '/repo' });
     const transform = plugin.transform;
     if (typeof transform !== 'function') throw new Error('expected transform function');
-    return transform.call({} as never, pluginTransformSource, id) as LocTagsTransformResult;
+    return transform.call(
+      {} as never,
+      pluginTransformSource,
+      id,
+      undefined as never,
+    ) as LocTagsTransformResult;
   } finally {
     resolveSpy.mockRestore();
   }
@@ -172,7 +177,12 @@ describe('locTagsPlugin on Windows-style paths', () => {
     const plugin = locTagsPlugin({ userCwd: 'C:\\repo' });
     const transform = plugin.transform;
     if (typeof transform !== 'function') throw new Error('expected transform function');
-    return transform.call({} as never, pluginTransformSource, id) as LocTagsTransformResult;
+    return transform.call(
+      {} as never,
+      pluginTransformSource,
+      id,
+      undefined as never,
+    ) as LocTagsTransformResult;
   }
 
   function expectTagged(resolvedSlidesRoot: string, id: string) {

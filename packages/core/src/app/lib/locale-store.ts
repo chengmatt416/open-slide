@@ -59,12 +59,33 @@ function getSnapshot(): Locale {
   return current;
 }
 
+function apply(next: Locale): void {
+  if (next === current) return;
+  current = next;
+  for (const listener of listeners) listener();
+}
+
+export function localeOf(id: LocaleId): Locale {
+  return LOCALES[id];
+}
+
+/** Shows the app in `id` for this page only, without changing the saved choice. */
+export function showLocale(id: LocaleId): void {
+  apply(LOCALES[id]);
+}
+
 export function setLocale(id: LocaleId): void {
-  current = LOCALES[id];
   try {
     localStorage.setItem(STORAGE_KEY, id);
   } catch {}
-  for (const listener of listeners) listener();
+  apply(LOCALES[id]);
+}
+
+// Desktop tabs are separate pages on one origin; a pick in one reaches the others through storage.
+if (typeof window !== 'undefined') {
+  window.addEventListener('storage', (e) => {
+    if (e.key === STORAGE_KEY || e.key === null) apply(readStored());
+  });
 }
 
 export function useLocaleValue(): Locale {

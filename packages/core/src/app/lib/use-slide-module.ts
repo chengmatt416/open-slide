@@ -1,23 +1,40 @@
+import config from 'virtual:open-slide/config';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { SlideModule } from './sdk';
-import { loadSlide, slideChangeIncludes } from './slides';
+import { isReloadingForChunkError, tryReloadForChunkError } from './chunk-reload';
+import { evaluateCompiledSlide } from './compiled-slide';
+import type { SlideDeck, SlideModule } from './sdk';
+import { describeLoadError, type SlideErrorInfo } from './slide-errors';
+import { loadSlide, resolveDeckModule, slideChangeIncludes } from './slides';
 
 export function useSlideModule(slideId: string) {
   const [slide, setSlide] = useState<SlideModule | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<SlideErrorInfo | null>(null);
   const loadSeqRef = useRef(0);
 
   const reload = useCallback(
     (reset: boolean) => {
       const seq = ++loadSeqRef.current;
-      if (reset) setSlide(null);
-      setError(null);
+      const startedAt = Date.now();
+      // A failed hot reload keeps the previous module so the deck stays on
+      // screen; `error` alongside a non-null `slide` means that module is stale.
+      if (reset) {
+        setSlide(null);
+        setError(null);
+      }
       loadSlide(slideId)
         .then((mod) => {
-          if (seq === loadSeqRef.current) setSlide(mod);
+          if (seq !== loadSeqRef.current) return;
+          setSlide(mod);
+          setError(null);
         })
-        .catch((e) => {
-          if (seq === loadSeqRef.current) setError(String(e?.message ?? e));
+        .catch(async (e) => {
+          if (tryReloadForChunkError(e) || isReloadingForChunkError()) return;
+          const info = await describeLoadError(
+            e,
+            startedAt,
+            `${config.slidesDir ?? 'slides'}/${slideId}`,
+          );
+          if (seq === loadSeqRef.current) setError(info);
         });
     },
     [slideId],
@@ -26,6 +43,32 @@ export function useSlideModule(slideId: string) {
   useEffect(() => {
     reload(true);
   }, [reload]);
+
+  useEffect(()=>{
+    const update=(event:Event)=>{
+      const deck=(event as CustomEvent<SlideDeck>).detail;
+      if(deck.id!==slideId)return;
+      if(deck.renderMode!=='compiled'){
+        const seq=++loadSeqRef.current;
+        void resolveDeckModule(deck).then(next=>{
+          if(seq!==loadSeqRef.current)return;
+          setSlide(next);
+          setError(null);
+        },()=>reload(false));
+        return;
+      }
+      try{
+        const next=evaluateCompiledSlide(deck);
+        ++loadSeqRef.current;
+        setSlide(next);
+        setError(null);
+      }catch{
+        reload(false);
+      }
+    };
+    window.addEventListener('open-slide:compiled-update',update);
+    return ()=>window.removeEventListener('open-slide:compiled-update',update);
+  },[slideId,reload]);
 
   useEffect(() => {
     if (!import.meta.hot) return;

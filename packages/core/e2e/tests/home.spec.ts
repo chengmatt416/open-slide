@@ -3,11 +3,12 @@ import { expect, test } from '@playwright/test';
 test.describe('home slide browser', () => {
   test('lists every fixture deck with its display title', async ({ page }) => {
     await page.goto('/');
-    await expect(page.locator('li h3')).toHaveCount(4);
+    await expect(page.locator('li h3')).toHaveCount(5);
     await expect(page.getByText('Alpha Deck')).toBeVisible();
     await expect(page.getByText('Steps Deck')).toBeVisible();
     await expect(page.getByText('Edit Target')).toBeVisible();
     await expect(page.getByText('Hot Deck')).toBeVisible();
+    await expect(page.getByText('Animations Deck')).toBeVisible();
   });
 
   test('slide card links to the viewer', async ({ page }) => {
@@ -29,7 +30,7 @@ test.describe('home slide browser', () => {
     await search.fill('zzz-no-match');
     await expect(page.getByText('No matches')).toBeVisible();
     await page.getByRole('button', { name: 'Clear search' }).first().click();
-    await expect(page.locator('li h3')).toHaveCount(4);
+    await expect(page.locator('li h3')).toHaveCount(5);
   });
 
   test('sort control reorders decks by created date', async ({ page }) => {
@@ -56,14 +57,14 @@ test.describe('home slide browser', () => {
   test('theme toggle switches to dark mode', async ({ page }) => {
     await page.goto('/');
     await page.getByRole('button', { name: 'Toggle theme' }).click();
-    await page.getByRole('menuitem', { name: 'Dark' }).click();
+    await page.getByRole('menuitemradio', { name: 'Dark' }).click();
     await expect(page.locator('html')).toHaveClass(/dark/);
   });
 
   test('language toggle switches locale and persists across reloads', async ({ page }) => {
     await page.goto('/');
     await page.getByRole('button', { name: 'Change language' }).click();
-    await page.getByRole('menuitem', { name: '繁體中文' }).click();
+    await page.getByRole('menuitemradio', { name: '繁體中文' }).click();
     await expect(page.getByText('投影片').first()).toBeVisible();
 
     await page.reload();

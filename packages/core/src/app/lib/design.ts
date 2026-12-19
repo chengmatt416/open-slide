@@ -21,16 +21,28 @@ export type DesignSystem = {
   radius: number;
 };
 
-export function designToCssVars(d: DesignSystem): Record<string, string> {
+export function designToCssVars(d?: Partial<DesignSystem>): Record<string, string> {
+  if (!d) return {};
+  const bg = d.palette?.bg ?? '#0a0a0b';
+  const text = d.palette?.text ?? '#f4f4f5';
+  const accent = d.palette?.accent ?? '#3b82f6';
+  const fontDisplay =
+    d.fonts?.display ?? '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+  const fontBody =
+    d.fonts?.body ?? '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+  const hero = d.typeScale?.hero ?? 140;
+  const body = d.typeScale?.body ?? 24;
+  const radius = d.radius ?? 12;
+
   return {
-    '--osd-bg': d.palette.bg,
-    '--osd-text': d.palette.text,
-    '--osd-accent': d.palette.accent,
-    '--osd-font-display': d.fonts.display,
-    '--osd-font-body': d.fonts.body,
-    '--osd-size-hero': `${d.typeScale.hero}px`,
-    '--osd-size-body': `${d.typeScale.body}px`,
-    '--osd-radius': `${d.radius}px`,
+    '--osd-bg': bg,
+    '--osd-text': text,
+    '--osd-accent': accent,
+    '--osd-font-display': fontDisplay,
+    '--osd-font-body': fontBody,
+    '--osd-size-hero': `${hero}px`,
+    '--osd-size-body': `${body}px`,
+    '--osd-radius': `${radius}px`,
   };
 }
 

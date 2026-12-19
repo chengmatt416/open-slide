@@ -1,5 +1,6 @@
 import { Crop, ImageIcon } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { haptic } from '@/lib/desktop';
 import { findSlideSource } from '@/lib/inspector/fiber';
 import { useFreezeSlideMotion } from '@/lib/inspector/freeze-motion';
 import {
@@ -16,6 +17,7 @@ import {
   pickElement,
   pickInspectorTarget,
 } from '@/lib/inspector/pick-target';
+import { beginTouchTextEdit, editableTextAt } from '@/lib/inspector/touch-edit';
 import type { VisualEdit } from '@/lib/inspector/use-visual-editor';
 import {
   type Canvas,
@@ -36,6 +38,7 @@ import {
 } from '@/lib/inspector/visual-dom';
 import { isTypingTarget } from '@/lib/keys';
 import { format, useLocale } from '@/lib/use-locale';
+import { matchesMediaQuery } from '@/lib/use-media-query';
 import { type SelectedTarget, useInspector } from './inspector-provider';
 
 type Gesture = {
@@ -48,11 +51,16 @@ type Gesture = {
   bounds: Rect | null;
   candidates: Rect[];
   moved: boolean;
+  delta: Point;
   edits: VisualEdit[];
+  guideKeys: Set<string>;
   previousSelection: SelectedTarget[];
   clickSelection: SelectedTarget[];
   additive: boolean;
+  touch: boolean;
 };
+
+const guideKey = (guide: Guide) => `${guide.axis}:${guide.position}`;
 
 type ScreenRect = { left: number; top: number; width: number; height: number };
 const HANDLES: { handle: ResizeHandle; x: number; y: number; cursor: string }[] = [
@@ -80,7 +88,9 @@ export function InspectOverlay() {
     committing,
     bufferBatch,
     visual,
+    structure,
     opsVersion,
+    startInlineEdit,
   } = useInspector();
   const t = useLocale();
   const overlayRef = useRef<HTMLDivElement>(null);
@@ -212,6 +222,12 @@ export function InspectOverlay() {
           frame.height >= canvas.height - 1;
         if (background && !selection.some((target) => target.anchor === hit?.anchor)) hit = null;
       }
+      // A finger on empty canvas is a page swipe or a tap to deselect, never
+      // a marquee, so the event is left to flow on to the stage.
+      if (!hit && !handle && event.pointerType === 'touch') {
+        if (selection.length) setSelection([]);
+        return;
+      }
       let targets = selection;
       let clickSelection = selection;
       if (hit && !handle) {
@@ -261,10 +277,13 @@ export function InspectOverlay() {
         bounds,
         candidates,
         moved: false,
+        delta: { x: 0, y: 0 },
         edits: [],
+        guideKeys: new Set(),
         previousSelection: selection,
         clickSelection,
         additive: event.shiftKey,
+        touch: event.pointerType === 'touch',
       };
       canvas.root.dataset.visualGesture = 'true';
       setLocalTargets(chosen);
@@ -310,7 +329,9 @@ export function InspectOverlay() {
       if (!gesture.bounds || !gesture.snapshots.length) return;
       const cursor =
         gesture.mode === 'move'
-          ? 'grabbing'
+          ? event.altKey
+            ? 'copy'
+            : 'grabbing'
           : gesture.mode === 'rotate'
             ? 'crosshair'
             : `${gesture.mode}-resize`;
@@ -322,7 +343,7 @@ export function InspectOverlay() {
         const vertical = event.shiftKey && !horizontal;
         if (horizontal) delta.y = 0;
         if (vertical) delta.x = 0;
-        if (visual.snapping && !event.altKey) {
+        if (visual.snapping && !event.metaKey && !event.ctrlKey) {
           const snapped = snapMove(
             gesture.bounds,
             delta,
@@ -334,6 +355,7 @@ export function InspectOverlay() {
             (guide) => !(horizontal && guide.axis === 'y') && !(vertical && guide.axis === 'x'),
           );
         }
+        gesture.delta = delta;
         gesture.edits = gesture.snapshots.map((snapshot) => ({
           ...snapshot.target,
           ops: moveOps(snapshot, delta, gesture.canvas),
@@ -363,6 +385,9 @@ export function InspectOverlay() {
         ];
       }
       for (const edit of gesture.edits) previewOps(edit.anchor, edit.ops);
+      const guideKeys = new Set(nextGuides.map(guideKey));
+      if ([...guideKeys].some((key) => !gesture.guideKeys.has(key))) haptic('alignment');
+      gesture.guideKeys = guideKeys;
       setGuides(nextGuides);
       measureRef.current?.();
     };
@@ -398,9 +423,32 @@ export function InspectOverlay() {
       }
       update(event);
       for (const snapshot of gesture.snapshots) restoreTransform(snapshot);
-      if (gesture.moved && gesture.edits.length) bufferBatch(gesture.edits);
+      // Holding Option while dropping leaves the originals in place and drops
+      // copies instead.
+      const copying = gesture.mode === 'move' && event.altKey;
+      if (gesture.moved && gesture.edits.length) {
+        if (copying)
+          void structure.duplicate(gesture.targets, { delta: gesture.delta, exact: true });
+        else bufferBatch(gesture.edits);
+      }
+      // A handle's touch target can cover a small element, so a still tap on
+      // one counts as a tap on the selection.
+      const tappedAgain =
+        gesture.touch &&
+        !gesture.moved &&
+        gesture.mode !== 'marquee' &&
+        gesture.targets.length === 1 &&
+        gesture.previousSelection.length === 1 &&
+        gesture.previousSelection[0].anchor === gesture.targets[0].anchor;
       setSelection(gesture.moved ? gesture.targets : gesture.clickSelection);
       clearGesture(false);
+      if (tappedAgain) {
+        const target = gesture.targets[0];
+        const text = editableTextAt(event.clientX, event.clientY, slideId);
+        const editable = text && target.anchor.contains(text.anchor) ? text : null;
+        if (editable)
+          beginTouchTextEdit(startInlineEdit, editable, { x: event.clientX, y: event.clientY });
+      }
     };
     const onCancel = (event: Event) => {
       if (event instanceof PointerEvent && event.pointerId !== gestureRef.current?.pointerId)
@@ -497,8 +545,10 @@ export function InspectOverlay() {
     committing,
     bufferBatch,
     visual.snapping,
+    structure,
     cancel,
     openCrop,
+    startInlineEdit,
   ]);
 
   useEffect(() => {
@@ -533,6 +583,7 @@ export function InspectOverlay() {
     !!canvas && displayed.length > 0 && displayed.every((target) => canTransform(target, canvas));
   const editing = !!inlineEdit;
   const single = displayed.length === 1;
+  const coarse = matchesMediaQuery('(pointer: coarse)');
   const imageAnchor = selected?.anchor instanceof HTMLImageElement ? selected.anchor : null;
   const toScreen = (rect: Rect) => ({
     left: (canvasFrame?.left ?? 0) + rect.x * scale,
@@ -561,23 +612,25 @@ export function InspectOverlay() {
         >
           {!editing && transformable && single && !committing && (
             <>
-              <div className="absolute -top-6 left-1/2 h-6 w-px bg-blue-500" />
+              <div className="absolute -top-6 left-1/2 h-6 w-px bg-blue-500 pointer-coarse:-top-8 pointer-coarse:h-8" />
               <button
                 type="button"
                 data-rotate-handle
                 aria-label={t.inspector.rotateHandle}
-                className="pointer-events-auto absolute -top-7 left-1/2 size-3 -translate-x-1/2 cursor-crosshair rounded-full border border-blue-500 bg-background shadow-sm focus-visible:outline-2 focus-visible:outline-blue-600"
+                className="pointer-events-auto absolute -top-7 left-1/2 size-3 -translate-x-1/2 cursor-crosshair rounded-full border border-blue-500 bg-background shadow-sm before:absolute before:-inset-3 before:content-[''] focus-visible:outline-2 focus-visible:outline-blue-600 pointer-coarse:-top-9 pointer-coarse:size-4"
               />
-              {HANDLES.map(({ handle, x, y, cursor }) => (
-                <button
-                  key={handle}
-                  type="button"
-                  data-resize-handle={handle}
-                  aria-label={format(t.inspector.resizeHandle, { handle })}
-                  className="pointer-events-auto absolute size-3 -translate-x-1/2 -translate-y-1/2 rounded-[2px] border border-blue-500 bg-background shadow-sm focus-visible:outline-2 focus-visible:outline-blue-600"
-                  style={{ left: `${x * 100}%`, top: `${y * 100}%`, cursor, touchAction: 'none' }}
-                />
-              ))}
+              {HANDLES.filter((entry) => !coarse || entry.x !== 0.5 || bounds.width >= 72)
+                .filter((entry) => !coarse || entry.y !== 0.5 || bounds.height >= 72)
+                .map(({ handle, x, y, cursor }) => (
+                  <button
+                    key={handle}
+                    type="button"
+                    data-resize-handle={handle}
+                    aria-label={format(t.inspector.resizeHandle, { handle })}
+                    className="pointer-events-auto absolute size-3 -translate-x-1/2 -translate-y-1/2 rounded-[2px] border border-blue-500 bg-background shadow-sm before:absolute before:-inset-3 before:content-[''] focus-visible:outline-2 focus-visible:outline-blue-600 pointer-coarse:size-4 pointer-coarse:rounded-full"
+                    style={{ left: `${x * 100}%`, top: `${y * 100}%`, cursor, touchAction: 'none' }}
+                  />
+                ))}
             </>
           )}
           {gestureRef.current?.moved && (
@@ -590,7 +643,7 @@ export function InspectOverlay() {
       {canvasFrame &&
         guides.map((guide) => (
           <div
-            key={`${guide.axis}:${guide.position}`}
+            key={guideKey(guide)}
             data-alignment-guide={guide.axis}
             className="absolute bg-cyan-500"
             style={
@@ -615,7 +668,7 @@ export function InspectOverlay() {
       )}
       {imageAnchor && single && bounds && !gestureRef.current && (
         <div
-          className="pointer-events-auto absolute flex gap-1 rounded-md border bg-popover p-1 shadow-floating"
+          className="pointer-events-auto absolute flex gap-1 rounded-md border bg-popover p-1 shadow-floating pointer-coarse:hidden"
           style={{
             left: bounds.x + bounds.width / 2,
             top: bounds.y + bounds.height + 10,

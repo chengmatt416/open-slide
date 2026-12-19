@@ -1,4 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import type { LiveMode } from '@/lib/live-room';
+import type { AudienceQr } from '@/lib/speakers';
+import type { StreamState } from '../live/tab-streamer';
+import type { PageTimes } from './page-timer';
 
 export type PresenterState = {
   index: number;
@@ -7,6 +11,7 @@ export type PresenterState = {
   startedAt: number; // epoch ms when present mode began
   stepIndex: number;
   stepCount: number;
+  pageTimes: PageTimes;
 };
 
 export type PresenterCommand =
@@ -15,7 +20,18 @@ export type PresenterCommand =
   | { type: 'next' }
   | { type: 'prev' }
   | { type: 'request-state' }
+  | { type: 'qr'; url: string | null; style?: AudienceQr; mode?: LiveMode }
+  | { type: 'share'; op: 'want'; sink: boolean; pace: number }
+  | { type: 'share'; op: 'release' }
+  | { type: 'share'; op: 'hold'; ms: number }
+  | { type: 'share'; op: 'refresh' }
+  | { type: 'share-state'; state: StreamState }
+  | { type: 'frame'; image: ArrayBuffer }
+  | { type: 'question'; question: { text: string; votes: number } | null }
+  | { type: 'laser'; point: { x: number; y: number } | null }
+  | { type: 'projection-closed' }
   | { type: 'toggle-blackout'; mode: 'black' | 'white' }
+  | { type: 'reset-timer' }
   | { type: 'switch-slide'; slideId: string };
 
 type Handler = (msg: PresenterCommand) => void;

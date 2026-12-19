@@ -1,6 +1,7 @@
 import { AlignCenter, AlignLeft, AlignRight, Bold, Italic, Minus, Plus } from 'lucide-react';
 import { type RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useHistory } from '@/components/history-provider';
+import { rgbToHex } from '@/lib/inspector/color';
 import { findSlideSource } from '@/lib/inspector/fiber';
 import {
   isEditableTextContainer,
@@ -15,6 +16,7 @@ import {
 } from '@/lib/inspector/text-selection';
 import type { EditOp } from '@/lib/inspector/use-editor';
 import { isTypingTarget } from '@/lib/keys';
+import { useIsMobile } from '@/lib/use-is-mobile';
 import { useLocale } from '@/lib/use-locale';
 import { cn } from '@/lib/utils';
 import { type InlineEditTarget, readEditableText, useInspector } from './inspector-provider';
@@ -123,7 +125,6 @@ export function InlineEditLayer() {
     };
   }, [inlineEdit, stopInlineEdit]);
 
-  if (import.meta.env.PROD) return null;
   return (
     <div ref={layerRef} data-inspector-ui className="pointer-events-none absolute inset-0 z-30">
       {inlineEdit && (
@@ -167,6 +168,7 @@ function ActiveInlineEditor({
     committing,
   } = useInspector();
   const history = useHistory();
+  const isMobile = useIsMobile();
   const [sel, setSel] = useState<TextRange | null>(null);
   const selectionRef = useRef<TextRange | null>(null);
   const { anchor } = target;
@@ -254,7 +256,11 @@ function ActiveInlineEditor({
   // with an unstable identity is reached through latest-refs.
   const latestRef = useRef({ commit, toggleBold, toggleItalic, applyHistory });
   latestRef.current = { commit, toggleBold, toggleItalic, applyHistory };
-  const initialCaretRef = useRef({ point: target.point, selectWord: target.selectWord ?? false });
+  const initialCaretRef = useRef({
+    point: target.point,
+    selectWord: target.selectWord ?? false,
+    selectAll: target.selectAll ?? false,
+  });
 
   useEffect(() => {
     anchor.setAttribute('contenteditable', 'true');
@@ -263,7 +269,12 @@ function ActiveInlineEditor({
     const styleEl = document.createElement('style');
     styleEl.textContent = INLINE_EDITING_CSS;
     document.head.appendChild(styleEl);
-    focusAndPlaceCaret(anchor, initialCaretRef.current.point, initialCaretRef.current.selectWord);
+    focusAndPlaceCaret(
+      anchor,
+      initialCaretRef.current.point,
+      initialCaretRef.current.selectWord,
+      initialCaretRef.current.selectAll,
+    );
 
     const onBeforeInput = (e: Event) => {
       const ev = e as InputEvent;
@@ -359,7 +370,7 @@ function ActiveInlineEditor({
   if (!rect) return null;
   return (
     <>
-      {(!panelOpen || panelHidden) && (
+      {(!panelOpen || panelHidden) && !isMobile && (
         <TextToolbar
           anchor={anchor}
           layerRef={layerRef}
@@ -623,6 +634,7 @@ function focusAndPlaceCaret(
   anchor: HTMLElement,
   point: { x: number; y: number } | undefined,
   selectWord: boolean,
+  selectAll = false,
 ) {
   anchor.focus({ preventScroll: true });
   const selection = window.getSelection();
@@ -648,7 +660,7 @@ function focusAndPlaceCaret(
   }
   const range = document.createRange();
   range.selectNodeContents(anchor);
-  range.collapse(false);
+  if (!selectAll) range.collapse(false);
   selection.removeAllRanges();
   selection.addRange(range);
 }
@@ -669,16 +681,4 @@ function caretRangeAtPoint(x: number, y: number): Range | null {
   }
   range.collapse(true);
   return range;
-}
-
-function rgbToHex(value: string): string | null {
-  const m = value.match(/^rgba?\(([^)]+)\)$/);
-  if (!m) return null;
-  const parts = m[1].split(',').map((s) => s.trim());
-  if (parts.length < 3) return null;
-  const bytes = parts.slice(0, 3).map((p) => {
-    const n = Math.round(Number(p));
-    return Math.max(0, Math.min(255, Number.isFinite(n) ? n : 0));
-  });
-  return `#${bytes.map((n) => n.toString(16).padStart(2, '0')).join('')}`;
 }

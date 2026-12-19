@@ -11,10 +11,11 @@ import {
   Square,
   Sun,
 } from 'lucide-react';
-import { createContext, useContext, useEffect, useState } from 'react';
+import { createContext, useContext } from 'react';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { useLocale } from '@/lib/use-locale';
-import { cn, pad2 } from '@/lib/utils';
+import { useNow } from '@/lib/use-now';
+import { cn, formatClock, pad2 } from '@/lib/utils';
 
 const TooltipContainerCtx = createContext<HTMLElement | null>(null);
 
@@ -27,6 +28,7 @@ type Props = {
   laser: boolean;
   allowExit: boolean;
   windowed: boolean;
+  visitorMode?: boolean;
   onPrev: () => void;
   onNext: () => void;
   onMobileInteraction: () => void;
@@ -54,6 +56,7 @@ export function PresentControlBar({
   laser,
   allowExit,
   windowed,
+  visitorMode = false,
   onPrev,
   onNext,
   onMobileInteraction,
@@ -68,6 +71,8 @@ export function PresentControlBar({
 }: Props) {
   const t = useLocale();
   const fullscreenAria = windowed ? t.present.enterFullscreenAria : t.present.exitFullscreenAria;
+  const fullscreenSupported =
+    typeof document !== 'undefined' && Boolean(document.fullscreenEnabled);
   const handleMobileAction = (action: () => void) => {
     action();
     onMobileInteraction();
@@ -112,41 +117,50 @@ export function PresentControlBar({
               <span>{pad2(total)}</span>
             </span>
 
-            <Divider />
-
-            <ElapsedClock startedAt={startedAt} />
+            {!visitorMode && (
+              <>
+                <Divider />
+                <ElapsedClock startedAt={startedAt} />
+              </>
+            )}
 
             <Divider />
 
             <BarButton label={t.present.overviewAria} onClick={onOverview}>
               <Grid2x2 className="size-4" />
             </BarButton>
-            <BarButton
-              label={t.present.blackoutAria}
-              onClick={() => onBlackout('black')}
-              active={blackout === 'black'}
-            >
-              <Square className="size-4 fill-current" />
-            </BarButton>
-            <BarButton
-              label={t.present.whiteoutAria}
-              onClick={() => onBlackout('white')}
-              active={blackout === 'white'}
-            >
-              <Sun className="size-4" />
-            </BarButton>
-            <BarButton label={t.present.laserAria} onClick={onLaser} active={laser}>
-              <Crosshair className="size-4" />
-            </BarButton>
-            <BarButton label={t.present.presenterAria} onClick={onPresenter}>
-              <MonitorSpeaker className="size-4" />
-            </BarButton>
+            {!visitorMode && (
+              <>
+                <BarButton
+                  label={t.present.blackoutAria}
+                  onClick={() => onBlackout('black')}
+                  active={blackout === 'black'}
+                >
+                  <Square className="size-4 fill-current" />
+                </BarButton>
+                <BarButton
+                  label={t.present.whiteoutAria}
+                  onClick={() => onBlackout('white')}
+                  active={blackout === 'white'}
+                >
+                  <Sun className="size-4" />
+                </BarButton>
+                <BarButton label={t.present.laserAria} onClick={onLaser} active={laser}>
+                  <Crosshair className="size-4" />
+                </BarButton>
+                <BarButton label={t.present.presenterAria} onClick={onPresenter}>
+                  <MonitorSpeaker className="size-4" />
+                </BarButton>
+              </>
+            )}
             <BarButton label={fullscreenAria} onClick={onToggleFullscreen}>
               {windowed ? <Maximize className="size-4" /> : <Minimize className="size-4" />}
             </BarButton>
-            <BarButton label={t.present.helpAria} onClick={onHelp}>
-              <Keyboard className="size-4" />
-            </BarButton>
+            {!visitorMode && (
+              <BarButton label={t.present.helpAria} onClick={onHelp}>
+                <Keyboard className="size-4" />
+              </BarButton>
+            )}
 
             {allowExit && (
               <>
@@ -191,6 +205,14 @@ export function PresentControlBar({
               >
                 <Grid2x2 className="size-4" />
               </MobileBarButton>
+              {visitorMode && fullscreenSupported && (
+                <MobileBarButton
+                  label={fullscreenAria}
+                  onClick={() => handleMobileAction(onToggleFullscreen)}
+                >
+                  {windowed ? <Maximize className="size-4" /> : <Minimize className="size-4" />}
+                </MobileBarButton>
+              )}
               {allowExit && (
                 <MobileBarButton
                   label={t.present.exitAria}
@@ -299,28 +321,14 @@ function Divider() {
 }
 
 function ElapsedClock({ startedAt }: { startedAt: number }) {
-  const [now, setNow] = useState(() => Date.now());
+  const now = useNow();
   const t = useLocale();
-  useEffect(() => {
-    // Re-arm against the wall clock each tick; a plain setInterval drifts
-    // and visibly skips seconds over a long talk.
-    let id: ReturnType<typeof setTimeout>;
-    const tick = () => {
-      setNow(Date.now());
-      id = setTimeout(tick, 1000 - (Date.now() % 1000));
-    };
-    id = setTimeout(tick, 1000 - (Date.now() % 1000));
-    return () => clearTimeout(id);
-  }, []);
-  const elapsed = Math.max(0, Math.floor((now - startedAt) / 1000));
-  const m = Math.floor(elapsed / 60);
-  const s = elapsed % 60;
   return (
     <time
       title={t.present.elapsedTime}
       className="px-2 font-mono text-[11.5px] tracking-[0.08em] tabular-nums uppercase select-none text-white/70"
     >
-      {pad2(m)}:{pad2(s)}
+      {formatClock((now - startedAt) / 1000)}
     </time>
   );
 }
